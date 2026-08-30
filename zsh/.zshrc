@@ -342,3 +342,6 @@ fi
 [[ -d /snap/tenv/current ]] && path=(/snap/tenv/current $path)
 
 # zprof
+
+export CLAUDE_CODE_OAUTH_TOKEN="$(cat /home/max/.config/claude/secret)"
+export GEMINI_API_KEY="$(cat /home/max/.config/gemini/secret)"
