@@ -38,6 +38,25 @@ if [ -n "$bad" ]; then
     exit 1
 fi
 
+# An AI review that was asked for has to land, and each of its threads has to be
+# answered (fixed, or replied to with the decision) and resolved, before people are.
+repo=$(gh repo view --json nameWithOwner -q .nameWithOwner)
+ai=$(gh api graphql -F owner="${repo%/*}" -F name="${repo#*/}" -F pr="$pr" -f query='
+  query($owner:String!,$name:String!,$pr:Int!){repository(owner:$owner,name:$name){pullRequest(number:$pr){
+    reviewRequests(first:20){nodes{requestedReviewer{__typename ... on Bot{login}}}}
+    reviewThreads(first:100){nodes{isResolved comments(first:1){nodes{author{__typename login} path line}}}}}}}' \
+  --jq '.data.repository.pullRequest |
+    (.reviewRequests.nodes[] | select(.requestedReviewer.__typename == "Bot")
+      | "  requested\t\(.requestedReviewer.login)"),
+    (.reviewThreads.nodes[] | select(.isResolved | not) | .comments.nodes[0]
+      | select(.author.__typename == "Bot")
+      | "  unresolved\t\(.author.login)\t\(.path):\(.line // "-")")')
+if [ -n "$ai" ]; then
+    echo "$ai"
+    echo "gate:    BLOCKED -- AI review still pending or unanswered; address each thread and resolve it"
+    exit 1
+fi
+
 # A draft PR cannot be reviewed, so this is the moment it flips -- after green.
 if [ "$(gh pr view "$pr" --json isDraft -q .isDraft)" = "true" ]; then
     if [ -z "$logins" ]; then

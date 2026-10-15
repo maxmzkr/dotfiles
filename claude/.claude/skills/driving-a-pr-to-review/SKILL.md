@@ -1,46 +1,74 @@
 ---
 name: driving-a-pr-to-review
-description: Use when an open PR needs to get from "just pushed" to "reviewers pinged" — watching CI to green, rerunning failures the PR didn't cause, requesting reviewers Max names, and posting the review ask in Slack. Triggers on "hand hold", "handhold", "watch CI", "babysit this PR", "get this reviewed", "ping X for review", "is CI green yet", or right after `gh pr create`. Also triggers on any request to request a reviewer, take a PR out of draft, or post a review ask — including one that dictates the exact reviewer, channel and message text. Spelled-out final steps are still this skill's last two stages, not a standalone errand.
+description: Use when an open PR needs to get from "just pushed" to "reviewers pinged" — watching CI to green, rerunning failures the PR didn't cause, requesting reviewers Max names, and posting the review ask in Slack. Triggers on "hand hold", "handhold", "watch CI", "babysit this PR", "get this reviewed", "ping X for review", "is CI green yet", "watch the PR", "did Copilot comment", or right after `gh pr create`. Also triggers on any request to request a reviewer, take a PR out of draft, or post a review ask — including one that dictates the exact reviewer, channel and message text. Spelled-out final steps are still this skill's last two stages, not a standalone errand.
 ---
 
 # Driving a PR to review
 
-Four stages, strictly in order: **watch → green → reviewers → Slack.**
+Four stages, strictly in order: **watch → green → reviewers → Slack** — and the
+watching doesn't stop at Slack. It runs until the PR is merged or closed.
 
 The ordering is the whole point. A reviewer pinged on a red PR reviews code that is
 about to change, and a Slack ping sent before the review request lands leaves people
 looking at a PR that isn't asking them for anything. **Never request review before CI
-is green. Never post to Slack before `reviewRequests` actually lists the people.**
+is green and the AI review is answered. Never post to Slack before `reviewRequests`
+actually lists the people.**
 
-## Stage 1 — Watch CI in the background
+## Watch-only mode
 
-Arm a `Monitor`, don't sit in a blocking `gh pr checks --watch`. The monitor emits a
-line per check that lands non-green and one summary line at the end, then exits.
+**When this skill starts because a PR was just created** — handed off from
+`writing-pr-descriptions` or straight after `gh pr create` — and Max hasn't asked for
+review, run in watch-only mode. Stages 1, 2 and 2b run in full: watch, classify and
+rerun failures, answer Copilot, capture description edits. Stages 3 and 4 wait until
+Max asks for them.
 
-```bash
-PR=<number>
-prev=""
-while true; do
-  s=$(gh pr checks "$PR" --json name,bucket,link 2>/dev/null)
-  [ -n "$s" ] || { sleep 30; continue; }          # empty = API hiccup, NOT success
-  cur=$(jq -r '.[] | select(.bucket=="fail" or .bucket=="cancel") | "\(.bucket)\t\(.name)\t\(.link)"' <<<"$s" | sort)
-  comm -13 <(printf '%s\n' "$prev") <(printf '%s\n' "$cur")
-  prev=$cur
-  if jq -e 'all(.bucket!="pending")' <<<"$s" >/dev/null; then
-    jq -r '[group_by(.bucket)[] | "\(.[0].bucket)=\(length)"] | "DONE " + join(" ")' <<<"$s"
-    break
-  fi
-  sleep 30
-done
-```
+| Outward step | Goes out when |
+|---|---|
+| Out of draft | Max asks for review, or says to take it out of draft |
+| Reviewers requested | Max names them |
+| Slack ask | Max gives the words (stage 4 rules unchanged) |
 
-- `timeout_ms: 1800000` (the max), and **re-arm on expiry** — a full matrix can
-  outlive one window.
-- `gh pr checks` **exits non-zero whenever any check is failing.** Never gate the loop
-  body on its exit status (`|| continue` skips exactly the iteration that had news).
-  Test the output for emptiness instead, as above.
-- Don't emit `pass` lines — 25 checks of noise buries the two that matter. The `DONE`
-  line carries the counts, so silence is never mistaken for success.
+On green, quote the `ci DONE` line, say the PR is still a draft, and keep watching.
+Don't ask "who should review?" — that's prompting for the step he's holding back.
+Each step waits for its own ask: requesting reviewers doesn't bring Slack with it, so
+don't ask for the Slack words until he raises Slack.
+
+When he asks, continue from stage 3 with `pr-ready.sh` as usual. "Take it out of
+draft" with no reviewers: run `pr-ready.sh <PR>` with no logins. Once it gets to the
+draft check (`BLOCKED -- CI is green but #N is still a draft`), CI and the AI review
+have passed, so `gh pr ready <PR>` is safe.
+
+## Stage 1 — Watch everything on the PR
+
+Not just CI. Run `watch-pr.sh <PR>` as a **background Bash job**
+(`run_in_background`); it exits on the first change and prints one line per event.
+Handle the events, then start it again — its state file carries the last snapshot,
+so nothing that happened in between is lost. Exit with no output is impossible; exit
+2 means it wasn't run inside the repo.
+
+| Event | Do |
+|---|---|
+| `check fail/cancel` | Stage 2. |
+| `ci DONE …` | Quote the line; it carries the counts. Green → stage 3, or in watch-only mode, report and keep watching. |
+| `thread bot …` | An AI review comment. Stage 2b. |
+| `thread user …`, `review user …`, `comment user …` | A person said something. Relay it to Max with the link; change nothing unasked. |
+| `body edited …` | The description changed. If Max edited it, run the PR-description capture in `learning-comment-voice` on this PR. |
+| `head <sha>` | New commits. CI restarts; keep watching. Don't amend over a push you didn't make. |
+| `state MERGED/CLOSED` | Stop watching. |
+
+## Stage 2b — Answer the AI review
+
+If an AI reviewer (Copilot) was requested, wait for it — `pr-ready.sh` refuses while
+the request is pending. Then every thread it opens gets one of:
+
+- **Fixed**: fold the fix into the commit it belongs to, then reply saying what changed.
+  The fix is a local commit; the push is Max's, so hand him the command, and reply
+  once the new head is on the PR, since the reply points at it.
+- **Declined**: Max decides, not you. Put the finding and your recommendation to him;
+  reply on the thread with his decision in his words.
+
+Then resolve the thread. `pr-ready.sh` refuses while any AI thread is unresolved, so
+a finding can't be walked past on the way to requesting people.
 
 ## Stage 2 — Classify a failure before rerunning
 
@@ -77,10 +105,11 @@ error line, and check whether the failure is even yours before reporting it as a
 
 ## Stage 3 — Request reviewers
 
-CI green, then ask: **"who should review?"** Max answers with names, not logins.
+CI green, then ask: **"who should review?"** Max answers with names, not logins. In
+watch-only mode, skip the question and wait for him to name people.
 
 **Run `./pr-ready.sh <PR> <login,login>` rather than the commands below by hand.** It
-re-checks CI, flips the draft, adds the reviewers and reads `reviewRequests` back,
+re-checks CI and the AI review, flips the draft, adds the reviewers and reads `reviewRequests` back,
 refusing at the first unmet condition with a nonzero exit. It prints `gate: READY` only
 when stage 4 may go out. Use it even when Max dictates the reviewer and the Slack text —
 **especially** then, because a request that names only the last steps is the one that
@@ -118,6 +147,10 @@ has not given the words, ask him for them — do not draft a suggestion, do not 
 template. When he has, the only edits allowed are turning `@name` into the Slack mention
 (`<@ID>` from the directory) and a link placeholder into the PR URL: no prefix, no
 reordering, no added clause, no punctuation changes.
+
+**The posted message always carries the PR URL.** If his text has no link to the PR,
+append the URL on its own line after his text — he leaves it out by accident, never on
+purpose. That is the one addition allowed.
 
 If the channel isn't in the directory, ask which one and record the answer.
 
@@ -158,10 +191,17 @@ because "it's just this once" is what keeps the file empty and the question recu
 - Gating anything on `gh pr checks`' exit status, or treating empty output as green.
 - Requesting review while any check is `pending` or `fail`.
 - Requesting review on a PR still in draft, or flipping it ready before CI is green.
+- In watch-only mode: flipping the draft, requesting anyone, or asking "who should
+  review?" because CI went green. Green is something to report, not permission.
 - Posting to Slack without reading back `reviewRequests`.
 - Any Slack text that is not Max's message word for word — a prefix, a reordered
   mention, a clause you thought helped, or a message he never gave you.
+- A Slack ask with no PR URL in it.
 - Typing a login you inferred from a name instead of one the directory or `gh api`
   confirmed.
 - Reporting "CI passed" from a monitor that only ever prints failures — quote the `DONE`
   line, which carries the counts.
+- Watching only CI. Copilot threads and description edits land on the PR, not in the
+  checks, and a CI-only monitor walks straight past them.
+- Declining an AI finding yourself, or resolving a thread without a reply.
+- Stopping the watch after the Slack ask — reviews arrive after it.
