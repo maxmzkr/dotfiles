@@ -28,6 +28,10 @@ Max asks for them.
 | Reviewers requested | Max names them |
 | Slack ask | Max gives the words (stage 4 rules unchanged) |
 
+If `references/on-create.md` exists, do what it says before starting the first watch.
+It lists the steps this repo sends with every new PR, so they go out without an ask,
+unlike the table above.
+
 On green, quote the `ci DONE` line, say the PR is still a draft, and keep watching.
 Don't ask "who should review?" — that's prompting for the step he's holding back.
 Each step waits for its own ask: requesting reviewers doesn't bring Slack with it, so
