@@ -57,6 +57,32 @@ if [ -n "$ai" ]; then
     exit 1
 fi
 
+# A bot that only reviews when a comment asks it to (references/comment-reviewers, one
+# "<login><TAB><comment>" per line) has to have replied since the latest ask.
+reviewers="$(dirname "$0")/references/comment-reviewers"
+if [ -f "$reviewers" ]; then
+    acts=$(gh api graphql -F owner="${repo%/*}" -F name="${repo#*/}" -F pr="$pr" -f query='
+      query($owner:String!,$name:String!,$pr:Int!){repository(owner:$owner,name:$name){pullRequest(number:$pr){
+        comments(last:100){nodes{author{login} createdAt body}}
+        reviews(last:100){nodes{author{login} submittedAt}}}}}' --jq '.data.repository.pullRequest')
+    tab=$(printf '\t')
+    waiting=$(grep -v '^#' "$reviewers" | grep . | while IFS="$tab" read -r bot ask; do
+        printf '%s' "$acts" | jq -r --arg bot "$bot" --arg ask "$ask" '
+          ([.comments.nodes[] | select((.body | gsub("^\\s+|\\s+$"; "")) == $ask) | .createdAt] | max) as $asked
+          | if $asked == null then "  not asked\t\($bot)\tpost: \($ask)"
+            elif ([(.comments.nodes[] | select(.author.login == $bot) | .createdAt),
+                   (.reviews.nodes[] | select(.author.login == $bot) | .submittedAt)]
+                  | map(select(. > $asked)) | length) == 0
+            then "  waiting\t\($bot)\tasked \($asked)"
+            else empty end'
+    done)
+    if [ -n "$waiting" ]; then
+        echo "$waiting"
+        echo "gate:    BLOCKED -- a comment-triggered AI review hasn't answered; ask it, then wait for its reply"
+        exit 1
+    fi
+fi
+
 # A draft PR cannot be reviewed, so this is the moment it flips -- after green.
 if [ "$(gh pr view "$pr" --json isDraft -q .isDraft)" = "true" ]; then
     if [ -z "$logins" ]; then

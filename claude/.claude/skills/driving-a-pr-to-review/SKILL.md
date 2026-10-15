@@ -28,9 +28,9 @@ Max asks for them.
 | Reviewers requested | Max names them |
 | Slack ask | Max gives the words (stage 4 rules unchanged) |
 
-If `references/on-create.md` exists, do what it says before starting the first watch.
-It lists the steps this repo sends with every new PR, so they go out without an ask,
-unlike the table above.
+If `references/comment-reviewers` exists, post each line's comment on the PR before
+starting the first watch, without waiting to be asked. These are AI reviewers that
+only run when a comment asks them to, and stage 2b waits for their reply.
 
 On green, quote the `ci DONE` line, say the PR is still a draft, and keep watching.
 Don't ask "who should review?" — that's prompting for the step he's holding back.
@@ -55,7 +55,8 @@ so nothing that happened in between is lost. Exit with no output is impossible; 
 | `check fail/cancel` | Stage 2. |
 | `ci DONE …` | Quote the line; it carries the counts. Green → stage 3, or in watch-only mode, report and keep watching. |
 | `thread bot …` | An AI review comment. Stage 2b. |
-| `thread user …`, `review user …`, `comment user …` | A person said something. Relay it to Max with the link; change nothing unasked. |
+| `comment bot …`, `review bot …` | An AI review's summary. Stage 2b. |
+| `thread user …`, `review user …`, `comment user …` | A person said something. Relay it to Max with the link; change nothing unasked. The comment-reviewer asks you posted show up here too; skip those. |
 | `body edited …` | The description changed. If Max edited it, run the PR-description capture in `learning-comment-voice` on this PR. |
 | `head <sha>` | New commits. CI restarts; keep watching. Don't amend over a push you didn't make. |
 | `state MERGED/CLOSED` | Stop watching. |
@@ -63,7 +64,11 @@ so nothing that happened in between is lost. Exit with no output is impossible; 
 ## Stage 2b — Answer the AI review
 
 If an AI reviewer (Copilot) was requested, wait for it — `pr-ready.sh` refuses while
-the request is pending. Then every thread it opens gets one of:
+the request is pending. A comment reviewer has to reply after the latest ask, and
+`pr-ready.sh` refuses until it does. Any reply counts, even one that says the review
+is unavailable; report that reply to Max instead of asking again. Read its summary
+comment the way you read Copilot's overview: a finding that has no thread goes to
+Max. Then every thread it opens gets one of:
 
 - **Fixed**: fold the fix into the commit it belongs to, then reply saying what changed.
   The fix is a local commit; the push is Max's, so hand him the command, and reply
