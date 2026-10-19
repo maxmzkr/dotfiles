@@ -151,9 +151,9 @@ Then run steps 3-7 above on `/tmp/pr-candidates.json`, with these differences:
 - The describing subagent gets the candidate's `code` — the PR title and changed
   files — never the body, and describes what the change presents to a reviewer.
 - `commit` is the file's top-level `commit`; `enclosing` is `None`.
-- Deleted paragraphs are the draft he cut. Report them in step 7; a pattern among
-  them belongs in `writing-pr-descriptions`, proposed rather than added, not in
-  the comment rulebook.
+- Deleted paragraphs are the draft he cut. Report them in step 7 and stop there:
+  don't propose a rule or a skill change from them. His voice is learned through
+  the corpus, not written down as rules.
 
 ## Capture: commit messages
 
@@ -177,9 +177,8 @@ Then run steps 3-7 above on `/tmp/commit-candidates.json`, with these difference
 - The describing subagent gets the candidate's `code` — the commit's changed
   files — never the message, and describes what the change does.
 - `commit` is the candidate's own `commit` field; `enclosing` is `None`.
-- Deleted paragraphs are the draft he cut. Report them in step 7; a pattern among
-  them is a commit-message convention, proposed rather than added, not a comment
-  rule.
+- Deleted paragraphs are the draft he cut. Report them in step 7 and stop there:
+  don't propose a convention from them. The corpus is how his voice is learned.
 
 A message he amends outside a rebase (`git commit --amend` in his editor) logs the
 same `commit (amend)` as Claude's and cannot be told apart, so it is not captured.
