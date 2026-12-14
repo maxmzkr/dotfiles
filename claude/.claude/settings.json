@@ -2,7 +2,7 @@
   "permissions": {
     "defaultMode": "auto"
   },
-  "model": "opus[1m]",
+  "model": "opus",
   "hooks": {
     "Stop": [
       {
@@ -166,12 +166,28 @@
   "enabledPlugins": {
     "gopls-lsp@claude-plugins-official": true,
     "superpowers@claude-plugins-official": true,
-    "pyright-lsp@claude-plugins-official": true
+    "pyright-lsp@claude-plugins-official": true,
+    "temporal@temporal-marketplace": true
   },
+  "extraKnownMarketplaces": {
+    "temporal-marketplace": {
+      "source": {
+        "source": "github",
+        "repo": "temporalio/claude-temporal-plugin"
+      }
+    }
+  },
+  "feedbackDrafts": "off",
   "effortLevel": "medium",
+  "modelSettings": {
+    "claude-opus-5-5": {
+      "autoCompactWindow": 700000
+    }
+  },
   "tui": "fullscreen",
+  "skipWorkflowUsageWarning": true,
   "theme": "light",
   "preferredNotifChannel": "notifications_disabled",
-  "useAutoModeDuringPlan": true,
-  "skipWorkflowUsageWarning": true
+  "agentPushNotifEnabled": true,
+  "useAutoModeDuringPlan": true
 }
