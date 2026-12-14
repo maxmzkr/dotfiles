@@ -15,6 +15,10 @@
           {
             "type": "command",
             "command": "p=\"${CLAUDE_TMUX_PANE:-$TMUX_PANE}\"; [ -n \"$p\" ] && tmux set -p -t \"$p\" @claude_state done \\; set -p -t \"$p\" @claude_since \"$(date +%s)\" 2>/dev/null; true"
+          },
+          {
+            "type": "command",
+            "command": "/home/max/.claude/hooks/moonlight_stop.py"
           }
         ]
       }
