@@ -15,6 +15,10 @@
 # in --cwd, else config.json's "cwd", else the current directory. Use the repo the
 # task is about.
 #
+# Every session is launched with TMUX_PANE and CLAUDE_TMUX_PANE set empty. A
+# background session would otherwise inherit the coordinator's pane, and its
+# sidebar state hooks would drive the coordinator's row; empty makes them inert.
+#
 # Env: MOONLIGHT_DIR (default ~/notes/moonlight). MOONLIGHT_CLAUDE_ARGS is
 # word-split and passed to claude before the prompt, e.g. "--settings /tmp/s.json";
 # ignored on --resume.
@@ -38,6 +42,11 @@ while [ $# -gt 0 ]; do
   esac
 done
 
+# The stop hook matches the full id under ## Sessions, and a resumed session is
+# recorded under the id given here, so a short id would leave it unchecked.
+if [ -n "$resume" ] && ! [[ $resume =~ ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$ ]]; then
+  echo "--resume needs the full session id from ## Sessions, got: $resume" >&2; exit 2
+fi
 task=$mdir/tasks/$slug.md
 [ -f "$task" ] || { echo "no task file: $task" >&2; exit 1; }
 if [ -z "$cwd" ]; then
@@ -90,6 +99,8 @@ PY
 fi
 
 cd "$cwd"
+# Empty, not unset, for the same pre-spawned-host reason as MOONLIGHT_TASK below.
+export TMUX_PANE= CLAUDE_TMUX_PANE=
 if [ -n "$reviewer" ]; then
   # Empty, not unset: claude --bg starts sessions from a pre-spawned host that
   # carries the previous launch's environment, and only a set value overrides it.
@@ -112,21 +123,27 @@ if printf '%s' "$out" | grep -q 'copy as'; then
   exit 1
 fi
 
-uuid=""
-for _ in 1 2 3 4 5 6 7 8 9 10; do
-  uuid=$(claude agents --json 2>/dev/null | python3 -c 'import json,sys
+if [ -n "$resume" ]; then
+  # Resumed in place under the id we were given, which is already the full id.
+  # Never look it up and remove it on a miss: that would delete the task's session.
+  uuid=$resume
+else
+  uuid=""
+  for _ in 1 2 3 4 5 6 7 8 9 10; do
+    uuid=$(claude agents --json 2>/dev/null | python3 -c 'import json,sys
 for a in json.load(sys.stdin):
     if a.get("id") == sys.argv[1]: print(a.get("sessionId", "")); break' "$short" || true)
-  [ -n "$uuid" ] && break
-  sleep 1
-done
-if [ -z "$uuid" ]; then
-  # The stop hook matches the full id under ## Sessions, so a session recorded
-  # by its short id would run unchecked. Don't leave one running.
-  claude stop "$short" >/dev/null 2>&1 || true
-  claude rm "$short" >/dev/null 2>&1 || true
-  echo "session $short not found in claude agents --json; stopped and removed it" >&2
-  exit 1
+    [ -n "$uuid" ] && break
+    sleep 1
+  done
+  if [ -z "$uuid" ]; then
+    # The stop hook matches the full id under ## Sessions, so a session recorded
+    # by its short id would run unchecked. Don't leave one running.
+    claude stop "$short" >/dev/null 2>&1 || true
+    claude rm "$short" >/dev/null 2>&1 || true
+    echo "session $short not found in claude agents --json; stopped and removed it" >&2
+    exit 1
+  fi
 fi
 
 python3 - "$task" "$(date -Iseconds) $name $uuid ($kind)" <<'PY'
