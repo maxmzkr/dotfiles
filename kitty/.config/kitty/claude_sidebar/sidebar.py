@@ -35,7 +35,8 @@ STATES = {
 FORMAT = "\t".join(
     [
         "#{pane_id}",
-        "#{session_name}",
+        # Per-pane @claude_label wins, so several Claudes in one session get their own names.
+        "#{?@claude_label,#{@claude_label},#{session_name}}",
         "#{@claude_state}",
         "#{@claude_since}",
     ]
@@ -114,8 +115,8 @@ def jump_command(pane, tty):
 
 
 def mark_read_command(pane):
-    # Same transition as switching into the session (see .tmux.conf); also the way
-    # out for a row left at working/permission by Esc, which fires no hook.
+    # The only way a row goes read; also the way out for a row left at
+    # working/permission by Esc, which fires no hook.
     return ["tmux", "set", "-p", "-t", pane, "@claude_state", "idle"]
 
 

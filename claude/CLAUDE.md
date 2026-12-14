@@ -27,6 +27,9 @@ package rather than split across the two.
     verification section covers the three ways a `git rebase --exec` harness
     reports success without proving anything.
   - `gh-stack` drives the `gh-stack` CLI extension for stacked branches and PRs.
+  - `renaming-a-session` names the current Claude in the kitty sidebar by setting
+    the pane option `@claude_label`, not by renaming the tmux session, which would
+    relabel every other Claude sharing it.
   - `review-comments` judges every comment a diff adds against
     `references/rules.md` and deletes or tightens the ones that restate the code.
     It never touches a comment on an unchanged line, so a review can't grow the
