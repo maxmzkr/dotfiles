@@ -86,12 +86,12 @@ class TestRules(unittest.TestCase):
         fx = Fixture(self, "## Leads\n- [x] a\n- [-] b\n")
         self.assertEqual(fx.run(), "")
 
-    def test_stop_file_allows_and_is_removed(self):
+    def test_stop_file_allows_every_stop_and_stays(self):
         fx = Fixture(self)
         fx.stop.write_text("")
         self.assertEqual(fx.run(), "")
-        self.assertFalse(fx.stop.exists())
-        self.assertIsNotNone(fx.reason())
+        self.assertEqual(fx.run(), "")
+        self.assertTrue(fx.stop.exists())
 
     def test_no_leads_section_blocks_once_with_instruction(self):
         fx = Fixture(self, "# t\n\nnotes only\n")

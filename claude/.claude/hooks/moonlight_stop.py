@@ -21,7 +21,9 @@ from a moonlight session's Bash is no longer held to the task. Any unexpected
 exception allows the stop; a bug here must never trap or break a session.
 
 Escapes, so a session can never be trapped: a missing task file allows; a
-`tasks/<slug>.stop` file allows once and is deleted; and three consecutive
+`tasks/<slug>.stop` file allows every stop while it exists (the launcher clears
+it at the next launch, so a session that ends a turn more than once while being
+stopped is never re-held); and three consecutive
 blocks with the task file's content unchanged allow and append a `stalled`
 line to the task's `## Log`, so the coordinator reviews instead of the session
 burning usage in a loop.
@@ -161,8 +163,6 @@ def main() -> None:
         if session_id not in listed_sessions(task_md):
             return
         stop_requested = stop.exists()
-        if stop_requested:
-            stop.unlink()
         try:
             prior = json.loads(state_path.read_text())
             if not isinstance(prior, dict) or prior.get("session") != session_id:
