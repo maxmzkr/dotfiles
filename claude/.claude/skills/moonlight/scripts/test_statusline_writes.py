@@ -75,6 +75,62 @@ class StatuslineWritesTest(unittest.TestCase):
         self.assertEqual(r.returncode, 0)
         self.assertTrue(r.stdout.strip())
 
+    def seed_usage(self, usage):
+        self.cache.mkdir(parents=True, exist_ok=True)
+        (self.cache / "usage.json").write_text(json.dumps(usage))
+
+    def read_usage(self):
+        return json.loads((self.cache / "usage.json").read_text())
+
+    def test_null_window_is_omitted(self):
+        rl = {"five_hour": {"used_percentage": 5, "resets_at": 1800000000}}
+        run_statusline(payload(rate_limits=rl), self.home)
+        self.assertNotIn("seven_day", self.read_usage())
+
+    def test_empty_rate_limits_writes_nothing(self):
+        run_statusline(payload(rate_limits={}), self.home)
+        self.assertFalse((self.cache / "usage.json").exists())
+
+    def test_rejected_session_id_writes_nothing(self):
+        run_statusline(payload(session_id="../x"), self.home)
+        self.assertFalse((self.cache / "sessions").exists())
+        self.assertFalse((self.cache / "x.json").exists())
+
+    def test_idle_payload_does_not_overwrite_higher_value(self):
+        old = {"five_hour": {"used_percentage": 50, "resets_at": 1800000000},
+               "observed_at": 111}
+        self.seed_usage(old)
+        rl = {"five_hour": {"used_percentage": 10, "resets_at": 1800000000}}
+        run_statusline(payload(rate_limits=rl), self.home)
+        self.assertEqual(self.read_usage(), old)
+
+    def test_later_resets_at_replaces_higher_old_value(self):
+        self.seed_usage({"five_hour": {"used_percentage": 90, "resets_at": 1800000000},
+                         "observed_at": 111})
+        rl = {"five_hour": {"used_percentage": 3, "resets_at": 1800018000}}
+        run_statusline(payload(rate_limits=rl), self.home)
+        got = self.read_usage()
+        self.assertEqual(got["five_hour"], rl["five_hour"])
+        self.assertGreater(got["observed_at"], 111)
+
+    def test_windows_merge_independently(self):
+        self.seed_usage({"five_hour": {"used_percentage": 50, "resets_at": 1800000000},
+                         "seven_day": {"used_percentage": 10, "resets_at": 1800500000},
+                         "observed_at": 111})
+        rl = {"five_hour": {"used_percentage": 10, "resets_at": 1800000000},
+              "seven_day": {"used_percentage": 20, "resets_at": 1800500000}}
+        run_statusline(payload(rate_limits=rl), self.home)
+        got = self.read_usage()
+        self.assertEqual(got["five_hour"]["used_percentage"], 50)
+        self.assertEqual(got["seven_day"]["used_percentage"], 20)
+
+    def test_corrupt_existing_file_is_replaced(self):
+        self.cache.mkdir(parents=True)
+        (self.cache / "usage.json").write_text("not json")
+        rl = {"five_hour": {"used_percentage": 5, "resets_at": 1800000000}}
+        run_statusline(payload(rate_limits=rl), self.home)
+        self.assertEqual(self.read_usage()["five_hour"], rl["five_hour"])
+
 
 if __name__ == "__main__":
     unittest.main()

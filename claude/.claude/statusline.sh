@@ -27,12 +27,24 @@ printf '%s' "$input" | jq -rj '
 # atomically. A failure here must never blank the line, hence the guard.
 {
   dir=${MOONLIGHT_CACHE_DIR:-$HOME/.cache/claude}
-  printf '%s' "$input" | jq -cr '
+  old=$(cat "$dir/usage.json" 2>/dev/null)
+  printf '%s' "$input" | jq -cr --arg old "$old" '
+    # Keep the newer reading per window: an idle session re-renders old numbers.
+    def win($new; $old):
+      if $new == null then $old
+      elif $old == null then $new
+      elif $new.resets_at > $old.resets_at then $new
+      elif $new.resets_at == $old.resets_at and $new.used_percentage >= $old.used_percentage then $new
+      else $old end;
     (now | floor) as $t
-    | (if .rate_limits then
-         "usage.json\t" + ({five_hour: .rate_limits.five_hour,
-                            seven_day: .rate_limits.seven_day,
-                            observed_at: $t} | with_entries(select(.value != null)) | tojson)
+    | (try ($old | fromjson | select(type == "object")) catch null // {}) as $o
+    | (.rate_limits // {}) as $r
+    | (if ($r.five_hour != null or $r.seven_day != null) then
+         ({five_hour: win($r.five_hour; $o.five_hour),
+           seven_day: win($r.seven_day; $o.seven_day)}) as $m
+         | if ($m.five_hour != $o.five_hour or $m.seven_day != $o.seven_day) then
+             "usage.json\t" + ($m + {observed_at: $t} | with_entries(select(.value != null)) | tojson)
+           else empty end
        else empty end),
       (if (.session_id // "" | test("^[A-Za-z0-9_-]+$"))
           and .context_window.used_percentage != null then
