@@ -146,6 +146,36 @@ def _is_work_time(now: datetime, cfg: Config, tz: ZoneInfo) -> bool:
     return _at_local(local.date(), cfg.online, tz) <= local < _at_local(local.date(), cfg.offline, tz)
 
 
+def _weekday_spans(start: datetime, end: datetime, cfg: Config, tz: ZoneInfo):
+    """UTC (from, to) spans of [start, end) that fall on non-weekend local dates."""
+    start_u, end_u = start.astimezone(UTC), end.astimezone(UTC)
+    day = start.astimezone(tz).date()
+    while True:
+        day_u = _at_local(day, "00:00", tz).astimezone(UTC)
+        next_u = _at_local(day + timedelta(days=1), "00:00", tz).astimezone(UTC)
+        if day_u >= end_u:
+            return
+        lo, hi = max(day_u, start_u), min(next_u, end_u)
+        if lo < hi and not _is_weekend(day, cfg):
+            yield lo, hi
+        day += timedelta(days=1)
+
+
+def _weekday_seconds(start: datetime, end: datetime, cfg: Config, tz: ZoneInfo) -> float:
+    return sum((hi - lo).total_seconds() for lo, hi in _weekday_spans(start, end, cfg, tz))
+
+
+def _weekday_instant(start: datetime, seconds: float, cfg: Config, tz: ZoneInfo) -> datetime:
+    """First instant after `start` with `seconds` of weekday time behind it."""
+    left = seconds
+    for lo, hi in _weekday_spans(start, start + 2 * WEEK, cfg, tz):
+        span = (hi - lo).total_seconds()
+        if left <= span:
+            return lo + timedelta(seconds=round(left))
+        left -= span
+    raise ValueError("weekday time does not reach the target within two weeks")
+
+
 def _from_epoch(s: float, tz: ZoneInfo) -> datetime:
     return datetime.fromtimestamp(s, tz)
 
@@ -235,7 +265,9 @@ def decide(now: datetime, usage: dict | None, cfg: Config, r: float,
     if window_open and five.get("used_percentage", 100) >= 40:
         return sleep(_from_epoch(five_reset, tz), "5-hour window at or over 40%")
 
-    # 5. Weekly pace, or the floor in the last day.
+    # 5. Weekly pace, or the floor in the last day. The pace line spreads the
+    # week over its weekday time only: it rises on work days and stays flat
+    # across the weekend, so Friday night ends where Monday morning starts.
     reset = _from_epoch(week["resets_at"], tz)
     used = week.get("used_percentage", 100)
     if reset.astimezone(UTC) - now_u <= timedelta(hours=24):
@@ -243,9 +275,10 @@ def decide(now: datetime, usage: dict | None, cfg: Config, r: float,
             return sleep(reset, "weekly usage at the end-of-week floor")
     else:
         week_start = reset.astimezone(UTC) - WEEK
-        elapsed = now_u - week_start
-        if used > 100 * elapsed / WEEK:
-            catch_up = (week_start + used / 100 * WEEK).astimezone(tz)
+        total = _weekday_seconds(week_start, reset, cfg, tz)
+        elapsed = _weekday_seconds(week_start, now_u, cfg, tz)
+        if used > 100 * elapsed / total:
+            catch_up = _weekday_instant(week_start, min(used, 100) / 100 * total, cfg, tz).astimezone(tz)
             return sleep(catch_up, "weekly usage over pace")
 
     # 6. Do not start a window that runs into a work morning.
