@@ -4,10 +4,11 @@ morning. Work until the leads are done or only Max's decisions are left.
 
 - Task file: {{TASK}}
 - Scope file: {{SCOPE}}
+- Limits file: {{LIMITS}} (which systems you may write to, and what Max has authorized)
 - Tonight's BQ spend ledger: {{SPEND}} (budget ${{BUDGET}} for the night)
 - Scripts: {{SCRIPTS}}
 
-Read the task file and the scope file first. If the task file already has a
+Read the task file, the scope file and the limits file first. If the task file already has a
 Summary and Log, you are continuing earlier work: pick up from its open leads and
 don't redo what the Log shows as done.
 
@@ -78,24 +79,21 @@ saying exactly what would measure it, and relabel the finding `not measured
 
 ## What you may write
 
-Allowed:
-- dev BigQuery, dev Elasticsearch, prod Elasticsearch, and read-only prod
-  BigQuery queries. Any BigQuery hooks still apply.
-- scratch datasets, tables and indexes you create, named `moonlight_*`.
+The limits file says which systems you may write to and any authorization Max has
+given for this work, such as writes that would otherwise need his approval.
+Within those, and always:
+- scratch resources you create, named `moonlight_*`, are yours to create and drop.
 - local branches with bug fixes and their evidence, in a new git worktree. Never
   change the working tree of an existing checkout.
 
-Never: modify or delete anything you didn't create, push, open PRs, post to Slack
-or Jira, promote or sync deploys, run terraform.
+Never: modify or delete anything you didn't create, push, open PRs, post to chat
+or ticket systems, promote or sync deploys, apply infrastructure changes. A system
+the limits file doesn't list is read-only.
 
-Prod Elasticsearch: Max has authorized writes for moonlight, so for this session
-this overrides any standing rule to ask before each prod ES write, for
-`moonlight_*` indexes only. Pass the ES helper's write flag (e.g. `--write`) only
-for requests to `moonlight_*` indexes. Keep writes reasonable in size. Before
-anything that puts load on the cluster, decide how you will watch its impact
-(write and search thread-pool queues and rejections, node CPU and heap, indexing
-latency, network throughput), start watching, and back off if the impact shows.
-The monitoring plan and what it showed go in the Log.
+Keep writes reasonable in size. Before anything that puts load on a shared
+production system, decide how you will watch its impact (queues and rejections,
+CPU and memory, request latency, network throughput), start watching, and back
+off if the impact shows. The monitoring plan and what it showed go in the Log.
 
 Every write goes in the Log.
 

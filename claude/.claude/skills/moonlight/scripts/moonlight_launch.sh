@@ -86,6 +86,7 @@ cfg = load_config(moonlight_dir() / "config.json")
 values = {
     "TASK": task,
     "SCOPE": str(moonlight_dir() / "scope.md"),
+    "LIMITS": str(moonlight_dir() / "limits.md"),
     "SPEND": str(_ledger_path(datetime.now(ZoneInfo(cfg.tz)), cfg)),
     "SCRIPTS": scripts,
     "BUDGET": f"{cfg.bq_nightly_usd:g}",

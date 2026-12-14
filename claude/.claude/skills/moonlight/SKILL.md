@@ -46,11 +46,14 @@ inside the window that answer was given in.
 
 If `M` doesn't exist:
 1. Create `M`, `M/tasks`, `M/mornings`, `M/spend`. Copy `S/templates/config.json`,
-   `board.md` and `scope.md` into `M`.
+   `board.md`, `scope.md` and `limits.md` into `M`.
 2. Seed `scope.md` from CODEOWNERS in the current repo (entries owned by Max or his
    team) and from his memories about what he owns. Ask Max to confirm or edit the
    scope.
-3. Ask Max once to confirm `tz` and the schedule in `config.json`, and set `cwd`
+3. Ask Max to fill in `limits.md`: the systems task sessions may write to and
+   any authorization he gives for this work. Until he does, every system is
+   read-only.
+4. Ask Max once to confirm `tz` and the schedule in `config.json`, and set `cwd`
    to the repo most tasks are about. `claude --bg` refuses an untrusted directory,
    so `cwd` must be one Max has opened Claude in.
 
