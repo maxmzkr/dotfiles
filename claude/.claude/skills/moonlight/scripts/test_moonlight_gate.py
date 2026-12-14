@@ -30,6 +30,7 @@ def epoch(dt):
 
 
 def cfg(**kw):
+    kw.setdefault("tz", "America/Chicago")
     return gate.Config(**kw)
 
 
@@ -307,6 +308,25 @@ class TestCheckCli(unittest.TestCase):
         rc, d = self.check('{"online": "nine"}')
         self.assertEqual((rc, d["action"]), (0, "sleep"))
         self.assertIn("online", d["reason"])
+
+
+class TestErrorDecision(unittest.TestCase):
+    def detroit(self, y, mo, d, h, mi=0):
+        return datetime(y, mo, d, h, mi, tzinfo=ZoneInfo("America/Detroit"))
+
+    def test_error_wake_past_latest_start_moves_to_next_online(self):
+        now = self.detroit(2026, 12, 8, 3, 50)  # Tue; +15m is 04:05, after latest_start
+        d = gate.error_decision(now, "config error: x")
+        self.assertEqual((d.action, d.until), ("sleep", self.detroit(2026, 12, 8, 9)))
+
+    def test_error_wake_in_work_hours_moves_to_offline(self):
+        d = gate.error_decision(self.detroit(2026, 12, 8, 11), "config error: x")
+        self.assertEqual(d.until, self.detroit(2026, 12, 8, 17))
+
+    def test_error_wake_overnight_before_latest_start_stays(self):
+        now = self.detroit(2026, 12, 8, 1)
+        d = gate.error_decision(now, "config error: x")
+        self.assertEqual(d.until, now + timedelta(minutes=15))
 
 
 class TestDirs(unittest.TestCase):

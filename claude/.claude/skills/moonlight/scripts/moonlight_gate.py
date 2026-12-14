@@ -45,7 +45,7 @@ DAY_NAMES = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
 
 @dataclass
 class Config:
-    tz: str = "America/Chicago"
+    tz: str = "America/Detroit"
     offline: str = "17:00"
     online: str = "09:00"
     weekend: list = field(default_factory=lambda: ["sat", "sun"])
@@ -319,13 +319,20 @@ def _print_decision(d: Decision) -> None:
                       "reason": d.reason}))
 
 
+def error_decision(now: datetime, reason: str) -> Decision:
+    """The sleep answered for a broken config: the default schedule's clamp still applies."""
+    cfg = Config()
+    tz = ZoneInfo(cfg.tz)
+    until = clamp_wake(now.astimezone(tz) + timedelta(minutes=cfg.poll_minutes), None, cfg, tz)
+    return Decision("sleep", until, reason)
+
+
 def cmd_check(backoff: bool = False) -> int:
     try:
         cfg = load_config(moonlight_dir() / "config.json")
     except ConfigError as e:
         # A traceback reads as a crash; a decision keeps the loop alive until Max fixes it.
-        until = datetime.now(UTC) + timedelta(minutes=Config().poll_minutes)
-        _print_decision(Decision("sleep", until, f"config error: {e}"))
+        _print_decision(error_decision(datetime.now(UTC), f"config error: {e}"))
         return 0
     cache = cache_dir()
     usage = _read_json(cache / "usage.json")
