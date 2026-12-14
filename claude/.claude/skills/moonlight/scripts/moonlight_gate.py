@@ -56,11 +56,11 @@ class Decision:
 
 
 def moonlight_dir() -> Path:
-    return Path(os.environ.get("MOONLIGHT_DIR", "~/notes/moonlight")).expanduser()
+    return Path(os.environ.get("MOONLIGHT_DIR") or "~/notes/moonlight").expanduser()
 
 
 def cache_dir() -> Path:
-    return Path(os.environ.get("MOONLIGHT_CACHE_DIR", "~/.cache/claude")).expanduser()
+    return Path(os.environ.get("MOONLIGHT_CACHE_DIR") or "~/.cache/claude").expanduser()
 
 
 def load_config(path: Path) -> Config:

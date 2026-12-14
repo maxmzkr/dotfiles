@@ -34,6 +34,13 @@ class SpendCase(unittest.TestCase):
         (d / f"{night}.json").write_text(json.dumps({"total_usd": total, "jobs": []}))
 
 
+class TestLedgerPath(unittest.TestCase):
+    def test_empty_moonlight_dir_uses_the_default_not_cwd(self):
+        with mock.patch.dict(os.environ, {"MOONLIGHT_DIR": "", "HOME": "/h"}):
+            self.assertEqual(spend._ledger_path(at(2026, 12, 15, 3), Config()),
+                             Path("/h/notes/moonlight/spend/2026-12-14.json"))
+
+
 class TestJobCost(unittest.TestCase):
     def test_reservation_cost_from_slot_ms(self):
         self.assertAlmostEqual(spend.job_cost_usd(3_600_000, 0, True, Config()), 0.06)

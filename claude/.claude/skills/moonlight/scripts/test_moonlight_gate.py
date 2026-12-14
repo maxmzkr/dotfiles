@@ -190,6 +190,14 @@ class TestMeasureR(unittest.TestCase):
         self.assertIsNone(gate.measure_r([self.sample(10, 1), self.sample(20, 2)]))
 
 
+class TestDirs(unittest.TestCase):
+    def test_empty_env_values_fall_back_to_defaults_not_cwd(self):
+        # claude --bg can hand a session MOONLIGHT_DIR= (empty); "" must not mean ".".
+        with mock.patch.dict(gate.os.environ, {"MOONLIGHT_DIR": "", "MOONLIGHT_CACHE_DIR": "", "HOME": "/h"}):
+            self.assertEqual((gate.moonlight_dir(), gate.cache_dir()),
+                             (gate.Path("/h/notes/moonlight"), gate.Path("/h/.cache/claude")))
+
+
 class TestSleepUntil(unittest.TestCase):
     def test_sleep_until_returns_after_target_even_if_clock_jumps(self):
         clock = [1000.0]
