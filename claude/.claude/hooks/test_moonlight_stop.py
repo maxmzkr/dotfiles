@@ -20,6 +20,12 @@ import moonlight_stop as ms
 HOOK = Path(__file__).parent / "moonlight_stop.py"
 
 OPEN = "# t\n\n## Leads\n- [ ] check the foo\n- [x] done one\n\n## Log\n"
+SID = "00000000-0000-4000-8000-000000000001"
+OTHER = "00000000-0000-4000-8000-000000000002"
+
+
+def with_session(task: str, sid: str = SID) -> str:
+    return task + f"\n## Sessions\n- 2026-12-14T15:04:32-05:00 moonlight-t {sid} (task)\n"
 
 
 class Fixture:
@@ -33,16 +39,20 @@ class Fixture:
         self.stop = self.dir / "tasks" / f"{slug}.stop"
         self.state = self.dir / "tasks" / f"{slug}.hookstate.json"
         if task is not None:
-            self.task.write_text(task)
+            self.write(task)
 
-    def run(self, slug="__default__"):
+    def write(self, task):
+        """Write a task file that lists SID under ## Sessions."""
+        self.task.write_text(with_session(task))
+
+    def run(self, slug="__default__", session=SID):
         slug = self.slug if slug == "__default__" else slug
         env = {"MOONLIGHT_DIR": str(self.dir)}
         if slug is not None:
             env["MOONLIGHT_TASK"] = slug
         out = io.StringIO()
         with mock.patch.dict(os.environ, env, clear=True), redirect_stdout(out):
-            with mock.patch("sys.stdin", io.StringIO(json.dumps({"session_id": "s"}))):
+            with mock.patch("sys.stdin", io.StringIO(json.dumps({"session_id": session}))):
                 ms.main()
         return out.getvalue()
 
@@ -86,7 +96,7 @@ class TestRules(unittest.TestCase):
     def test_no_leads_section_blocks_once_with_instruction(self):
         fx = Fixture(self, "# t\n\nnotes only\n")
         self.assertEqual(fx.reason(), "add a ## Leads checklist to the task file")
-        fx.task.write_text("# t\n\n## Leads\n- [x] a\n")
+        fx.write("# t\n\n## Leads\n- [x] a\n")
         self.assertEqual(fx.run(), "")
 
     def test_three_blocks_without_change_allows_and_logs_stalled(self):
@@ -100,7 +110,7 @@ class TestRules(unittest.TestCase):
         fx = Fixture(self)
         for i in range(5):
             self.assertIsNotNone(fx.reason())
-            fx.task.write_text(OPEN + f"progress {i}\n")
+            fx.write(OPEN + f"progress {i}\n")
         self.assertNotIn("stalled", fx.task.read_text())
 
     def test_malformed_state_file_does_not_crash(self):
@@ -116,6 +126,52 @@ class TestRules(unittest.TestCase):
     def test_needs_max_is_a_whole_word(self):
         fx = Fixture(self, "## Leads\n- [ ] explain needs-maximal cases\n")
         self.assertEqual(fx.reason(), "continue with: explain needs-maximal cases")
+
+
+class TestSessionIdentity(unittest.TestCase):
+    """MOONLIGHT_TASK can leak into unrelated `claude --bg` sessions, so only a
+    session listed under ## Sessions is held to the task."""
+
+    def test_listed_session_blocks(self):
+        fx = Fixture(self)
+        self.assertEqual(json.loads(fx.run(session=SID))["reason"], "continue with: check the foo")
+
+    def test_listed_session_matches_case_insensitively(self):
+        fx = Fixture(self)
+        self.assertNotEqual(fx.run(session=SID.upper()), "")
+
+    def test_unlisted_session_allows_and_touches_nothing(self):
+        fx = Fixture(self)
+        fx.stop.write_text("")
+        before = fx.task.read_text()
+        for _ in range(4):
+            self.assertEqual(fx.run(session=OTHER), "")
+        self.assertFalse(fx.state.exists())
+        self.assertTrue(fx.stop.exists())
+        self.assertEqual(fx.task.read_text(), before)
+
+    def test_short_id_is_not_a_match(self):
+        fx = Fixture(self)
+        self.assertEqual(fx.run(session=SID[:8]), "")
+        self.assertFalse(fx.state.exists())
+
+    def test_missing_or_malformed_session_id_allows(self):
+        fx = Fixture(self)
+        for raw in ("{}", "not json", json.dumps({"session_id": 5})):
+            out = io.StringIO()
+            env = {"MOONLIGHT_DIR": str(fx.dir), "MOONLIGHT_TASK": "t"}
+            with mock.patch.dict(os.environ, env, clear=True), redirect_stdout(out):
+                with mock.patch("sys.stdin", io.StringIO(raw)):
+                    ms.main()
+            self.assertEqual(out.getvalue(), "")
+        self.assertFalse(fx.state.exists())
+
+    def test_state_from_another_session_does_not_count(self):
+        fx = Fixture(self)
+        fx.state.write_text(json.dumps({"hash": ms.content_hash(fx.task.read_text()),
+                                        "blocks": 3, "session": OTHER}))
+        self.assertEqual(fx.reason(), "continue with: check the foo")
+        self.assertNotIn("stalled", fx.task.read_text())
 
 
 class TestParse(unittest.TestCase):
@@ -135,7 +191,7 @@ class TestEndToEnd(unittest.TestCase):
     def test_end_to_end_via_subprocess(self):
         fx = Fixture(self)
         env = {**os.environ, "MOONLIGHT_DIR": str(fx.dir), "MOONLIGHT_TASK": "t"}
-        p = subprocess.run([str(HOOK)], input=json.dumps({"session_id": "s", "stop_hook_active": True}),
+        p = subprocess.run([str(HOOK)], input=json.dumps({"session_id": SID, "stop_hook_active": True}),
                            capture_output=True, text=True, env=env)
         self.assertEqual(p.returncode, 0)
         self.assertEqual(json.loads(p.stdout), {"decision": "block", "reason": "continue with: check the foo"})

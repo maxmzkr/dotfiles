@@ -8,13 +8,17 @@ that was meant to buy the investigation goes unspent. This hook refuses the stop
 while the task file's `## Leads` has an open lead (not tagged `needs-max`) or
 `## Findings` has an `unmeasured` line, and tells the session which to take next.
 
-It is registered globally, so it must be inert everywhere else: a session is a
-moonlight session only if MOONLIGHT_TASK names its task (inherited by
-`claude --bg` and by its hooks). Any unexpected exception allows the stop; a
-bug here must never trap or break a session.
-
-MOONLIGHT_TASK is inherited by every process a moonlight session starts, so a
-nested `claude -p` run from its Bash is held to the same task file.
+It is registered globally, so it must be inert everywhere else. A session is
+held to a task only if MOONLIGHT_TASK names the task AND the session's own
+`session_id` (from the hook input) is listed under the task file's `## Sessions`,
+which the launcher writes. The env var alone is not enough: `claude --bg`
+starts sessions from a pre-spawned host that carries the previous launch's
+environment, so an unrelated background session can inherit MOONLIGHT_TASK. An
+unlisted session is allowed silently and touches nothing: not the hook state,
+not the `.stop` file, not the Log. The same rule covers the few seconds after
+launch before the launcher records the id, and means a nested `claude -p` run
+from a moonlight session's Bash is no longer held to the task. Any unexpected
+exception allows the stop; a bug here must never trap or break a session.
 
 Escapes, so a session can never be trapped: a missing task file allows; a
 `tasks/<slug>.stop` file allows once and is deleted; and three consecutive
@@ -35,6 +39,7 @@ MAX_BLOCKS = 3
 STALLED = "stalled: no progress after 3 continues"
 NO_LEADS = "add a ## Leads checklist to the task file"
 
+UUID = re.compile(r"\b[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\b")
 ITEM = re.compile(r"^\s*[-*]\s+\[([ xX-])\]\s*(.*)$")
 STATES = {" ": "open", "x": "done", "X": "done", "-": "dead"}
 
@@ -76,6 +81,11 @@ def parse_leads(task_md: str) -> Optional[list]:
 def unmeasured(task_md: str) -> list:
     body = _section(task_md, "Findings") or []
     return [re.sub(r"^[-*]\s+", "", ln.strip()) for ln in body if re.search(r"\bunmeasured\b", ln)]
+
+
+def listed_sessions(task_md: str) -> set:
+    body = _section(task_md, "Sessions") or []
+    return {u.lower() for u in UUID.findall("\n".join(body))}
 
 
 def content_hash(task_md: str) -> str:
@@ -130,7 +140,14 @@ def append_log(path: Path, line: str) -> None:
 
 def main() -> None:
     try:
-        sys.stdin.read()
+        try:
+            payload = json.loads(sys.stdin.read() or "{}")
+        except ValueError:
+            payload = {}
+        session_id = payload.get("session_id") if isinstance(payload, dict) else None
+        if not isinstance(session_id, str) or not UUID.fullmatch(session_id):
+            return
+        session_id = session_id.lower()
         slug = os.environ.get("MOONLIGHT_TASK", "")
         if not slug or "/" in slug or slug.startswith("."):
             return
@@ -140,19 +157,22 @@ def main() -> None:
         state_path = root / "tasks" / f"{slug}.hookstate.json"
         if not task.is_file():
             return
+        task_md = task.read_text()
+        if session_id not in listed_sessions(task_md):
+            return
         stop_requested = stop.exists()
         if stop_requested:
             stop.unlink()
         try:
             prior = json.loads(state_path.read_text())
-            if not isinstance(prior, dict):
+            if not isinstance(prior, dict) or prior.get("session") != session_id:
                 prior = {}
         except (OSError, ValueError):
             prior = {}
-        reason, new = decide(task.read_text(), stop_requested, prior)
+        reason, new = decide(task_md, stop_requested, prior)
         if new.pop("stalled", False):
             append_log(task, STALLED)
-        state_path.write_text(json.dumps(new))
+        state_path.write_text(json.dumps({**new, "session": session_id}))
         if reason:
             print(json.dumps({"decision": "block", "reason": reason}))
     except Exception:

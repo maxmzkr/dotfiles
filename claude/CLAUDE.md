@@ -76,8 +76,12 @@ package rather than split across the two.
     the stop while the task file's `## Leads` has an open item not tagged
     `needs-max`, or `## Findings` has an `unmeasured` line, and says which to take
     next. It exists because an unattended session ends at the first plausible
-    story, whatever its brief says. It does nothing unless `MOONLIGHT_TASK` names
-    a task, so registering it globally is safe, and it can't trap a session: a
+    story, whatever its brief says. It acts only when `MOONLIGHT_TASK` names a
+    task **and** the hook input's `session_id` is listed under that task file's
+    `## Sessions`. The env var alone isn't enough: `claude --bg` starts sessions
+    from a pre-spawned host that carries the previous launch's environment, so an
+    unrelated background session can inherit it. That check is what makes
+    registering it globally safe. It can't trap a session either: a
     `tasks/<slug>.stop` file or three blocks with the file unchanged let it stop.
 
   Tests: `python3 -m unittest discover` in the hooks directory (stdlib
