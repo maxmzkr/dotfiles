@@ -6,7 +6,14 @@ description: Use when an open PR needs to get from "just pushed" to "reviewers p
 # Driving a PR to review
 
 Four stages, strictly in order: **watch → green → reviewers → Slack** — and the
-watching doesn't stop at Slack. It runs until the PR is merged or closed.
+watching doesn't stop at Slack. It runs until the PR is merged or closed, and a merge
+hands off to following it to production rather than ending the job.
+
+**Green means the current head's checks passed and the PR merges cleanly.** A PR that
+conflicts with its base is red whatever its checks say. Those checks ran on an older head,
+and nobody can approve a conflicting PR into main. If Max has already asked for the
+conflict to be fixed, that request is stage 2, and it comes before anything else he asks
+for in the same breath.
 
 The ordering is the whole point. A reviewer pinged on a red PR reviews code that is
 about to change, and a Slack ping sent before the review request lands leaves people
@@ -32,7 +39,7 @@ If `references/comment-reviewers` exists, post each line's comment on the PR bef
 starting the first watch, without waiting to be asked. These are AI reviewers that
 only run when a comment asks them to, and stage 2b waits for their reply.
 
-On green, quote the `ci DONE` line, say the PR is still a draft, and keep watching.
+On green, quote the `ci DONE` line, state the draft flag as `gh pr view <PR> --json isDraft` reports it right then (never from memory: Max flips it in the browser), and keep watching.
 Don't ask "who should review?" — that's prompting for the step he's holding back.
 Each step waits for its own ask: requesting reviewers doesn't bring Slack with it, so
 don't ask for the Slack words until he raises Slack.
@@ -59,7 +66,11 @@ so nothing that happened in between is lost. Exit with no output is impossible; 
 | `thread user …`, `review user …`, `comment user …` | A person said something. Relay it to Max with the link; change nothing unasked. The comment-reviewer asks you posted show up here too; skip those. |
 | `body edited …` | The description changed. If Max edited it, run the PR-description capture in `learning-comment-voice` on this PR. |
 | `head <sha>` | New commits. CI restarts; keep watching. Don't amend over a push you didn't make. |
-| `state MERGED/CLOSED` | Stop watching. |
+| `merge CONFLICTING` | Base moved and the PR no longer merges. Stage 2's conflict section. |
+| `state MERGED` | Stop watching, report the merge sha, and in the same turn start following it to production: invoke the merge-follow skill if one is installed (`following-a-merge-to-prod`), otherwise say what deploys it and that nothing has been checked yet. Don't end on "want me to follow it?" — the merge is not the finish line. |
+| `state CLOSED` | Stop watching. |
+| `draft no` / `draft yes` | The draft flag flipped. Max takes PRs out of draft himself, often in the browser. From then on, report the PR as ready, not as a draft. |
+| `request <login>` | Someone was asked to review. Watch-only mode is over for stage 3, and pushes now need Max's OK first. |
 
 ## Stage 2b — Answer the AI review
 
@@ -71,8 +82,8 @@ comment the way you read Copilot's overview: a finding that has no thread goes t
 Max. Then every thread it opens gets one of:
 
 - **Fixed**: fold the fix into the commit it belongs to, then reply saying what changed.
-  The fix is a local commit; the push is Max's, so hand him the command, and reply
-  once the new head is on the PR, since the reply points at it.
+  Push it yourself unless people are already requested for review, in which case ask Max
+  first. Reply once the new head is on the PR, since the reply points at it.
 - **Declined**: Max decides, not you. Put the finding and your recommendation to him;
   reply on the thread with his decision in his words.
 
@@ -108,6 +119,20 @@ with `gh run rerun` — its `link` isn't a `github.com/.../runs/` URL, which is 
 tell. Retry it the way its app says (often a PR comment), or say it's red and hand over
 the link rather than inventing a retry. If `references/checks.md` exists, read it here:
 it names the app checks this repo runs and how each one is retried.
+
+**A merge conflict is a failure too.** `pr-ready.sh` and `watch-pr.sh` both report it.
+Work in the PR's own worktree: find it with `git worktree list` in the PR's repo, which is
+not necessarily the repo you're in. Rebase onto the base and resolve the conflicts. For
+`go.mod`/`go.sum`, keep both sides and run `go mod tidy`; it should change nothing more.
+Push with `--force-with-lease=<branch>:<old sha>`, then wait for GitHub to report the new
+`headRefOid` before reading any status. Ask Max before pushing if reviewers are already
+requested on the PR.
+
+**Statuses go stale right after a push.** Until the new runs register, `gh pr checks` and
+`gh pr view` keep answering for the old head. They can show all green with nothing
+pending, on a commit that isn't the PR anymore. Trust only a verdict tied to the current
+head: `ci DONE <sha>` from the watcher, or `head: <sha> SUCCESS` from the gate. Never
+quote a count you read before the head changed.
 
 **When you stop, follow the failed-CI rule**: the `actions/runs/...` URL plus the quoted
 error line, and check whether the failure is even yours before reporting it as a break.
@@ -197,6 +222,9 @@ because "it's just this once" is what keeps the file empty and the question recu
   message that names only the last stages is not a smaller task, it is this one with
   the prerequisites left implicit.
 - Rerunning without reading the log — you don't know what you're retrying.
+- Requesting review or posting on a PR whose `mergeable` is `CONFLICTING` — or carrying
+  out the later half of Max's request while the conflict fix he asked for is undone.
+- Quoting CI counts without the head sha they belong to.
 - Gating anything on `gh pr checks`' exit status, or treating empty output as green.
 - Requesting review while any check is `pending` or `fail`.
 - Requesting review on a PR still in draft, or flipping it ready before CI is green.
@@ -214,3 +242,5 @@ because "it's just this once" is what keeps the file empty and the question recu
   checks, and a CI-only monitor walks straight past them.
 - Declining an AI finding yourself, or resolving a thread without a reply.
 - Stopping the watch after the Slack ask — reviews arrive after it.
+- Ending at `state MERGED` with a report or a question instead of starting the
+  follow to production.

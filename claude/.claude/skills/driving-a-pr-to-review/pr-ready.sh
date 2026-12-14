@@ -22,6 +22,21 @@ if [ -z "$checks" ]; then
     exit 1
 fi
 
+head=$(gh api graphql -F owner="$(gh repo view --json owner -q .owner.login)" \
+    -F name="$(gh repo view --json name -q .name)" -F pr="$pr" -f query='
+  query($owner:String!,$name:String!,$pr:Int!){repository(owner:$owner,name:$name){pullRequest(number:$pr){
+    headRefOid commits(last:1){nodes{commit{oid statusCheckRollup{state}}}}}}}' \
+  --jq '.data.repository.pullRequest as $p | $p.commits.nodes[0].commit
+    | "\($p.headRefOid[0:10]) \(if .oid == $p.headRefOid then (.statusCheckRollup.state // "NONE") else "STALE" end)"')
+echo "head:    $head"
+case "$head" in
+  *" SUCCESS") ;;
+  *)
+    # gh pr checks answers for the previous head until the new runs register.
+    echo "gate:    BLOCKED -- head commit's checks are not green yet (rollup ${head#* }); watch them"
+    exit 1 ;;
+esac
+
 echo "checks:  $(printf '%s' "$checks" | jq -r '[group_by(.bucket)[] | "\(.[0].bucket)=\(length)"] | join(" ")')"
 
 pending=$(printf '%s' "$checks" | jq -r '[.[] | select(.bucket=="pending")] | length')
@@ -37,6 +52,25 @@ if [ -n "$bad" ]; then
     echo "gate:    BLOCKED -- read the log and classify before rerunning (SKILL.md stage 2)"
     exit 1
 fi
+
+# Green checks say nothing about a conflict: they ran against the last head that merged,
+# and a conflicting PR is one nobody can approve into main. GitHub computes this lazily,
+# so UNKNOWN right after a push means "ask again", never "fine".
+for _ in 1 2 3 4 5 6; do
+    mergeable=$(gh pr view "$pr" --json mergeable -q .mergeable)
+    [ "$mergeable" = "UNKNOWN" ] || break
+    sleep 5
+done
+echo "merge:   $mergeable"
+case "$mergeable" in
+  MERGEABLE) ;;
+  CONFLICTING)
+    echo "gate:    BLOCKED -- #$pr conflicts with its base; rebase, resolve, push, then watch CI again (SKILL.md stage 2)"
+    exit 1 ;;
+  *)
+    echo "gate:    BLOCKED -- GitHub hasn't computed mergeability for #$pr yet; rerun"
+    exit 1 ;;
+esac
 
 # An AI review that was asked for has to land, and each of its threads has to be
 # answered (fixed, or replied to with the decision) and resolved, before people are.
@@ -100,7 +134,7 @@ if [ -n "$logins" ]; then
 fi
 
 # gh exits 0 while silently dropping a login it does not recognize.
-have=$(gh pr view "$pr" --json reviewRequests --jq '[.reviewRequests[].login] | join(",")')
+have=$(gh pr view "$pr" --json reviewRequests --jq '[.reviewRequests[] | .login // .slug] | join(",")')
 echo "reviewers: ${have:-(none)}"
 missing=
 for want in $(printf '%s' "$logins" | tr ',' ' '); do
