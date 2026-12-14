@@ -18,7 +18,7 @@
           },
           {
             "type": "command",
-            "command": "/home/max/.claude/hooks/moonlight_stop.py"
+            "command": "f=/home/max/.claude/hooks/moonlight_stop.py; [ -f \"$f\" ] && python3 -S \"$f\"; true"
           }
         ]
       }

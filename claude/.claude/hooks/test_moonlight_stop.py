@@ -70,7 +70,7 @@ class TestRules(unittest.TestCase):
 
     def test_unmeasured_finding_blocks(self):
         fx = Fixture(self, "## Leads\n- [x] a\n\n## Findings\n- saves $5k/mo (unmeasured)\n")
-        self.assertEqual(fx.reason(), "continue with: - saves $5k/mo (unmeasured)")
+        self.assertEqual(fx.reason(), "continue with: saves $5k/mo (unmeasured)")
 
     def test_dead_and_done_leads_allow(self):
         fx = Fixture(self, "## Leads\n- [x] a\n- [-] b\n")
@@ -107,6 +107,15 @@ class TestRules(unittest.TestCase):
         fx = Fixture(self)
         fx.state.write_text("{not json")
         self.assertEqual(fx.reason(), "continue with: check the foo")
+
+    def test_unreadable_task_file_allows_silently(self):
+        fx = Fixture(self)
+        fx.task.write_bytes(b"\xff\xfe## Leads\n- [ ] x\n")
+        self.assertEqual(fx.run(), "")
+
+    def test_needs_max_is_a_whole_word(self):
+        fx = Fixture(self, "## Leads\n- [ ] explain needs-maximal cases\n")
+        self.assertEqual(fx.reason(), "continue with: explain needs-maximal cases")
 
 
 class TestParse(unittest.TestCase):

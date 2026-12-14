@@ -13,6 +13,9 @@ moonlight session only if MOONLIGHT_TASK names its task (inherited by
 `claude --bg` and by its hooks). Any unexpected exception allows the stop; a
 bug here must never trap or break a session.
 
+MOONLIGHT_TASK is inherited by every process a moonlight session starts, so a
+nested `claude -p` run from its Bash is held to the same task file.
+
 Escapes, so a session can never be trapped: a missing task file allows; a
 `tasks/<slug>.stop` file allows once and is deleted; and three consecutive
 blocks with the task file's content unchanged allow and append a `stalled`
@@ -66,13 +69,13 @@ def parse_leads(task_md: str) -> Optional[list]:
         m = ITEM.match(line)
         if m:
             text = m.group(2).strip()
-            leads.append(Lead(STATES[m.group(1)], text, "needs-max" in text))
+            leads.append(Lead(STATES[m.group(1)], text, bool(re.search(r"\bneeds-max\b", text))))
     return leads
 
 
 def unmeasured(task_md: str) -> list:
     body = _section(task_md, "Findings") or []
-    return [ln.strip() for ln in body if re.search(r"\bunmeasured\b", ln)]
+    return [re.sub(r"^[-*]\s+", "", ln.strip()) for ln in body if re.search(r"\bunmeasured\b", ln)]
 
 
 def content_hash(task_md: str) -> str:
