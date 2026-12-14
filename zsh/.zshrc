@@ -11,6 +11,9 @@ unset _gpg_ssh_sock
 export EDITOR='vim'
 # IF I remove this, then my vim color is all green
 export TERM="screen-256color"
+# /tmp is tmpfs (RAM): Claude scratch and Go build dirs there have OOMed the machine.
+export CLAUDE_CODE_TMPDIR="$HOME/.cache/claude-tmp" GOTMPDIR="$HOME/.cache/go-tmp"
+mkdir -p "$CLAUDE_CODE_TMPDIR" "$GOTMPDIR"
 
 HISTFILE="$HOME/.zsh_history"
 HISTSIZE=10000000
