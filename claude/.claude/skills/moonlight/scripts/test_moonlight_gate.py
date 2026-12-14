@@ -7,7 +7,10 @@ something: missing or stale usage data (never `work` on a guess), clock
 arithmetic across midnight, weekends and DST, and a machine that suspends
 mid-wait. Each test builds the one usage payload it needs.
 """
+import contextlib
+import io
 import json
+import tempfile
 import unittest
 from datetime import datetime, timedelta, timezone
 from unittest import mock
@@ -70,12 +73,69 @@ class TestDecide(unittest.TestCase):
         self.assertEqual(d.until, at(2026, 12, 8, 19, 30))
 
     def test_weekly_over_pace_sleeps_until_pace_catches_up(self):
-        now = at(2026, 12, 9, 0)  # Wed, 2/7 of the week elapsed
+        now = at(2026, 12, 8, 20)  # Tue; week started Mon 12:00, 32h = 19% elapsed
+        d = gate.decide(now, fresh(now, five=5, five_reset=at(2026, 12, 8, 23),
+                                   week=20, week_reset=at(2026, 12, 14, 12)), cfg(), 5)
+        self.assertEqual(d.action, "sleep")
+        self.assertEqual(d.until, at(2026, 12, 7, 12) + timedelta(days=7 * 0.20))
+        self.assertEqual(d.until, at(2026, 12, 8, 21, 36))
+
+    def test_weekly_catch_up_before_work_morning_wakes_at_online(self):
+        now = at(2026, 12, 8, 22)  # Tue
+        d = gate.decide(now, fresh(now, five=5, five_reset=at(2026, 12, 8, 23),
+                                   week=25, week_reset=at(2026, 12, 14, 12)), cfg(), 5)
+        self.assertEqual((d.action, d.until), ("sleep", at(2026, 12, 9, 9)))
+
+    def test_weekly_catch_up_in_work_hours_wakes_at_offline(self):
+        now = at(2026, 12, 9, 0)  # Wed, 2/7 of the week elapsed; catch-up at 10:48
         d = gate.decide(now, fresh(now, five=5, five_reset=at(2026, 12, 9, 3),
                                    week=35, week_reset=at(2026, 12, 14)), cfg(), 5)
-        self.assertEqual(d.action, "sleep")
-        self.assertEqual(d.until, at(2026, 12, 7) + timedelta(days=7 * 0.35))
-        self.assertEqual(d.until, at(2026, 12, 9, 10, 48))
+        self.assertEqual((d.action, d.until), ("sleep", at(2026, 12, 9, 17)))
+
+    def test_five_hour_reset_before_work_morning_wakes_at_online(self):
+        now = at(2026, 12, 9, 1)  # Wed
+        d = gate.decide(now, fresh(now, five=40, five_reset=at(2026, 12, 9, 5, 30),
+                                   week=20, week_reset=at(2026, 12, 14)), cfg(), 5)
+        self.assertEqual((d.action, d.until), ("sleep", at(2026, 12, 9, 9)))
+
+    def test_saturday_wakes_are_not_moved(self):
+        now = at(2026, 12, 12, 1)  # Sat
+        d = gate.decide(now, fresh(now, five=40, five_reset=at(2026, 12, 12, 5, 30),
+                                   week=50, week_reset=at(2026, 12, 14, 12)), cfg(), 5)
+        self.assertEqual((d.action, d.until), ("sleep", at(2026, 12, 12, 5, 30)))
+        now = at(2026, 12, 12, 7, 50)
+        d = gate.decide(now, fresh(now, five=5, five_reset=at(2026, 12, 12, 8),
+                                   week=50, week_reset=at(2026, 12, 14, 12)), cfg(), 5)
+        self.assertEqual((d.action, d.until), ("work", at(2026, 12, 12, 8, 5)))
+
+    def test_task_stops_before_window_resets_into_work_morning(self):
+        now = at(2026, 12, 9, 7, 42)  # Wed; the window resets at 08:00
+        d = gate.decide(now, fresh(now, five=10, five_reset=at(2026, 12, 9, 8),
+                                   week=20, week_reset=at(2026, 12, 14)), cfg(), 5)
+        self.assertEqual((d.action, d.until), ("sleep", at(2026, 12, 9, 9)))
+
+    def test_work_poll_is_pulled_to_the_stop_point_before_a_morning_reset(self):
+        now = at(2026, 12, 9, 7, 30)
+        d = gate.decide(now, fresh(now, five=10, five_reset=at(2026, 12, 9, 8),
+                                   week=20, week_reset=at(2026, 12, 14)), cfg(), 5)
+        self.assertEqual((d.action, d.until), ("work", at(2026, 12, 9, 7, 40)))
+        d = gate.decide(d.until, fresh(d.until, five=10, five_reset=at(2026, 12, 9, 8),
+                                       week=20, week_reset=at(2026, 12, 14)), cfg(), 5)
+        self.assertEqual((d.action, d.until), ("sleep", at(2026, 12, 9, 9)))
+
+    def test_window_resetting_just_before_latest_start_still_stops_the_task(self):
+        # Resets 03:50: a task still calling at the next poll could start 04:05-09:05.
+        reset = at(2026, 12, 9, 3, 50)
+        now = at(2026, 12, 9, 3, 31)
+        d = gate.decide(now, fresh(now, five=10, five_reset=reset,
+                                   week=20, week_reset=at(2026, 12, 14)), cfg(), 5)
+        self.assertEqual((d.action, d.until), ("sleep", at(2026, 12, 9, 9)))
+
+    def test_window_resetting_early_in_the_night_does_not_stop_the_task(self):
+        now = at(2026, 12, 9, 0, 55)
+        d = gate.decide(now, fresh(now, five=10, five_reset=at(2026, 12, 9, 1),
+                                   week=20, week_reset=at(2026, 12, 14)), cfg(), 5)
+        self.assertEqual((d.action, d.until), ("work", at(2026, 12, 9, 1, 10)))
 
     def test_last_day_ignores_pace_but_keeps_floor(self):
         reset = at(2026, 12, 14)
@@ -96,10 +156,11 @@ class TestDecide(unittest.TestCase):
         self.assertEqual(d.until, at(2026, 12, 9, 9))
 
     def test_window_start_at_0359_allowed(self):
+        # The poll lands inside the window this turn just started, so it is not moved.
         now = at(2026, 12, 9, 3, 59)
         d = gate.decide(now, fresh(now, five=5, five_reset=now - timedelta(hours=1),
                                    week=5, week_reset=at(2026, 12, 14)), cfg(), 5)
-        self.assertEqual(d.action, "work")
+        self.assertEqual((d.action, d.until), ("work", at(2026, 12, 9, 4, 14)))
 
     def test_sunday_night_protects_monday_morning(self):
         reset = at(2026, 12, 14, 12)
@@ -119,7 +180,16 @@ class TestDecide(unittest.TestCase):
 
     def test_missing_usage_refreshes(self):
         d = gate.decide(at(2026, 12, 8, 18), None, cfg(), 5)
-        self.assertEqual(d.action, "refresh")
+        self.assertEqual((d.action, d.until), ("refresh", at(2026, 12, 8, 18, 1)))
+
+    def test_refresh_backoff_waits_a_poll(self):
+        d = gate.decide(at(2026, 12, 8, 18), None, cfg(poll_minutes=15), 5, backoff=True)
+        self.assertEqual((d.action, d.until), ("refresh", at(2026, 12, 8, 18, 15)))
+
+    def test_refresh_wake_past_latest_start_sleeps_until_online(self):
+        now = at(2026, 12, 9, 3, 59) + timedelta(seconds=30)  # wake at 04:00:30
+        d = gate.decide(now, None, cfg(), 5)
+        self.assertEqual((d.action, d.until), ("sleep", at(2026, 12, 9, 9)))
 
     def test_stale_usage_refreshes(self):
         now = at(2026, 12, 8, 18)
@@ -136,10 +206,30 @@ class TestDecide(unittest.TestCase):
         self.assertEqual(d.action, "sleep")
         self.assertEqual(d.until, at(2026, 12, 9, 9))
 
-    def test_missing_weekly_window_never_works(self):
+    def test_missing_weekly_window_refreshes(self):
         now = at(2026, 12, 8, 18)
         d = gate.decide(now, fresh(now, five=5, five_reset=at(2026, 12, 8, 21)), cfg(), 5)
-        self.assertNotEqual(d.action, "work")
+        self.assertEqual(d.action, "refresh")
+
+    def test_missing_weekly_window_at_0430_sleeps_until_online(self):
+        now = at(2026, 12, 9, 4, 30)
+        d = gate.decide(now, fresh(now), cfg(), 5)
+        self.assertEqual((d.action, d.until), ("sleep", at(2026, 12, 9, 9)))
+
+    def test_five_hour_without_a_percentage_sleeps_until_reset(self):
+        now = at(2026, 12, 8, 18)
+        u = fresh(now, week=10, week_reset=at(2026, 12, 14))
+        u["five_hour"] = {"resets_at": epoch(at(2026, 12, 8, 20))}
+        d = gate.decide(now, u, cfg(), 5)
+        self.assertEqual((d.action, d.until), ("sleep", at(2026, 12, 8, 20)))
+
+    def test_poll_across_fall_back_is_fifteen_real_minutes(self):
+        # 2026-11-01 01:50 CDT; 02:00 CDT falls back to 01:00 CST.
+        now = datetime(2026, 11, 1, 6, 50, tzinfo=timezone.utc).astimezone(TZ)
+        d = gate.decide(now, fresh(now, five=5, five_reset=now + timedelta(hours=2),
+                                   week=5, week_reset=at(2026, 11, 2, 12)), cfg(), 5)
+        self.assertEqual(d.action, "work")
+        self.assertEqual(d.until.astimezone(timezone.utc), datetime(2026, 11, 1, 7, 5, tzinfo=timezone.utc))
 
     def test_dst_fall_back_keeps_offline_at_local_1700(self):
         # 2026-11-01 is the fall-back Sunday: Fri is CDT (-5), Mon is CST (-6).
@@ -188,6 +278,35 @@ class TestMeasureR(unittest.TestCase):
     def test_measure_r_none_without_history(self):
         self.assertIsNone(gate.measure_r([]))
         self.assertIsNone(gate.measure_r([self.sample(10, 1), self.sample(20, 2)]))
+
+
+class TestCheckCli(unittest.TestCase):
+    def check(self, config_text):
+        with tempfile.TemporaryDirectory() as d:
+            mdir = gate.Path(d) / "m"
+            mdir.mkdir()
+            (mdir / "config.json").write_text(config_text)
+            out = io.StringIO()
+            env = {"MOONLIGHT_DIR": str(mdir), "MOONLIGHT_CACHE_DIR": str(gate.Path(d) / "c")}
+            with mock.patch.dict(gate.os.environ, env), contextlib.redirect_stdout(out):
+                rc = gate.main(["moonlight_gate.py", "check"])
+        return rc, json.loads(out.getvalue())
+
+    def test_malformed_config_answers_sleep_with_the_problem(self):
+        rc, d = self.check("{not json")
+        self.assertEqual((rc, d["action"]), (0, "sleep"))
+        self.assertIn("not valid JSON", d["reason"])
+        self.assertIsNotNone(d["until"])
+
+    def test_unknown_tz_answers_sleep_with_the_problem(self):
+        rc, d = self.check('{"tz": "Mars/Olympus"}')
+        self.assertEqual((rc, d["action"]), (0, "sleep"))
+        self.assertIn("unknown tz 'Mars/Olympus'", d["reason"])
+
+    def test_bad_online_answers_sleep_with_the_problem(self):
+        rc, d = self.check('{"online": "nine"}')
+        self.assertEqual((rc, d["action"]), (0, "sleep"))
+        self.assertIn("online", d["reason"])
 
 
 class TestDirs(unittest.TestCase):

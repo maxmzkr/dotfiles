@@ -15,6 +15,8 @@ Paths:
 - `M` = `$MOONLIGHT_DIR`, default `~/notes/moonlight/`. Everything that names a
   real system lives here, never in this skill.
 - `S` = this skill's directory; scripts in `S/scripts/`.
+- `C` = `${MOONLIGHT_CACHE_DIR:-~/.cache/claude}`, where the status line writes
+  `usage.json` and `sessions/<uuid>.json`.
 
 Files in `M`: `config.json`, `board.md`, `scope.md`, `tasks/<slug>.md`,
 `mornings/<YYYY-MM-DD>.md` (named for the morning it is read), `spend/<night>.json`.
@@ -32,6 +34,13 @@ A scheduled Claude wake-up is an API call, and a call at the wrong time starts a
 `python3 S/scripts/moonlight_gate.py sleep-until <iso>` run with Bash
 `run_in_background: true`, then end the turn. Its exit wakes you. It loops on the
 wall clock, so a machine that sleeps mid-wait doesn't overshoot.
+
+Every wake time is the `until` of the latest `check` answer, never one you work
+out yourself ("now + 15 min"). The gate moves a wake that would start a window
+running into a work morning to that morning's `online`, and pulls a poll earlier
+when the task has to be stopped before its window resets. The one exception is
+the 5-minute stop grace in section 4, which follows a `work` answer and so lands
+inside the window that answer was given in.
 
 ## 1. First run
 
@@ -54,15 +63,19 @@ task resumes from its file through the normal loop.
 Run `python3 S/scripts/moonlight_gate.py check`. It prints
 `{"action", "until", "reason"}`. Act on `action`:
 
-- `sleep`: if a task session is running, stop it first (section 4). Then
-  `sleep-until <until>` in the background and end the turn. Re-check on wake.
-- `refresh`: the usage numbers are missing or stale. `sleep-until` one minute
-  from now in the background, end the turn, re-check on wake; the wake turn's API
-  response refreshes them. After three `refresh` answers in a row, sleep
-  `poll_minutes` instead.
+- `sleep`: if a task session is running, stop it as part of this sleep (section
+  4: the stop and the sleep to `until` are one background command). Otherwise
+  `sleep-until <until>` in the background. End the turn; re-check on wake. A
+  `reason` starting `config error:` means `M/config.json` is broken: tell Max
+  what it says.
+- `refresh`: the usage numbers are missing or stale. `sleep-until <until>` (one
+  minute out) in the background, end the turn, re-check on wake; the wake turn's
+  API response refreshes them. After three `refresh` answers in a row, run
+  `check --backoff` instead, whose `refresh` waits `poll_minutes`.
 - `work`: if no task session is running, pick a task (section 3) and launch it.
-  Then `sleep-until` now + `poll_minutes` in the background, end the turn, and on
-  wake re-check and run the poll checks in section 4.
+  Then `sleep-until <until>` (the next poll) in the background, end the turn,
+  and on wake re-check and, if it still says `work`, run the poll checks in
+  section 4.
 - `summary`: print `M/mornings/<today>.md` to Max as it stands, then create
   `M/mornings/<today>.printed`. Then sleep as the next check says.
 
@@ -95,8 +108,8 @@ take `<id>`: `claude stop <name>` reports no matching session even while
 
 On each poll wake, check:
 - **Limit:** the gate no longer says `work`.
-- **Context:** `~/.cache/claude/sessions/<uuid>.json` has `used_percentage` at or
-  over `context_restart_pct`.
+- **Context:** `C/sessions/<uuid>.json` has `used_percentage` at or over
+  `context_restart_pct`.
 - **Stall:** the task file's mtime and the session's `status`/`state` in
   `claude agents --json` both unchanged for `stall_minutes`. A session showing
   `status: "waiting"` (it is stuck on a permission prompt nobody will answer) is
@@ -105,11 +118,18 @@ On each poll wake, check:
   new `stalled` line: it stopped because the hook let it. Go to section 5.
 
 To stop a session:
-1. Create `M/tasks/<slug>.stop`.
+1. Create `M/tasks/<slug>.stop`. It lets the session end every turn from now on;
+   the launcher clears it at the next launch.
 2. `SendMessage` to `moonlight-<slug>`: "limit reached: bring the notes file up to
    date and end your turn".
-3. `sleep-until` now + 5 min in the background; end the turn.
-4. `claude stop <id>`.
+3. One background command, then end the turn:
+   - on a `sleep` answer: `python3 S/scripts/moonlight_gate.py sleep-until <now
+     + 5 min>; claude stop <id>; python3 S/scripts/moonlight_gate.py sleep-until
+     <until>`, so the stop needs no wake of its own and the next wake is the
+     gate's;
+   - on a context restart, stall or finish (all after a `work` answer):
+     `python3 S/scripts/moonlight_gate.py sleep-until <now + 5 min>; claude stop
+     <id>`, and carry on when it wakes you.
 
 After a limit, set the row to `paused`; the next `work` picks it up again. On a
 context restart, `claude rm <id>` the old session and launch fresh from the task file
@@ -142,8 +162,8 @@ lines starting `denied:`.
 - "Also worked on": the other tasks touched, with their open-lead counts.
 - `## Needs you`: every `needs-max` lead (BQ queries over budget with their
   estimates first), then every auto-mode denial.
-- Usage from `~/.cache/claude/usage.json` (5h, weekly, and the pace line) and the
-  BQ total from `M/spend/<night>.json` against `bq_nightly_usd`.
+- Usage from `C/usage.json` (5h, weekly, and the pace line) and the BQ total
+  from `M/spend/<night>.json` against `bq_nightly_usd`.
 
 Plain markdown, nothing decorative.
 
@@ -158,8 +178,17 @@ Never plain `claude --resume <uuid>` from Bash: it opens an interactive session
 and hangs. `--fork-session` is required while the session runs in the background
 and harmless after; the fork leaves only a transcript, nothing to `claude rm`.
 For a look of his own, Max can run `claude attach <id>` while the session runs,
-or `claude --resume <uuid>` once it's stopped. Edit the board only when he asks. Keep sleeping on the gate; at `offline` it says `work` and the loop resumes
-without a prompt from Max.
+or `claude --resume <uuid>` once it's stopped.
+
+Edit the board only when he asks. Keep sleeping on the gate; at `offline` it says
+`work` and the loop resumes without a prompt from Max.
+
+## Known limit: usage from other devices
+
+The status line restamps `observed_at` on every idle re-render, even when the
+reading is unchanged, so usage Max spends on another device stays unseen while
+every local session is idle, and the weekly pace can lag it. The 5-hour rules
+stay safe because they key on `resets_at`, not on the reading's age.
 
 ## 8. Read discipline
 
