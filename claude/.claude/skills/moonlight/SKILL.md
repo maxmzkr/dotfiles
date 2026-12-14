@@ -131,6 +131,10 @@ To stop a session:
      `python3 S/scripts/moonlight_gate.py sleep-until <now + 5 min>; claude stop
      <id>`, and carry on when it wakes you.
 
+That grace wake is not a `work` answer. When it fires, re-run
+`moonlight_gate.py check` before launching the reviewer, a fresh session or the
+next task; launch only on `work`, and otherwise sleep to that answer's `until`.
+
 After a limit, set the row to `paused`; the next `work` picks it up again. On a
 context restart, `claude rm <id>` the old session and launch fresh from the task file
 (no `--resume`). On a stall, record it in the board row's instruction column
@@ -141,7 +145,9 @@ unchanged blocks: treat it as a stall.
 ## 5. Review before done
 
 When a task session finishes on its own:
-1. `claude stop <id>` it (it stays resumable until `claude rm <id>`).
+1. `claude stop <id>` it (it stays resumable until `claude rm <id>`). After the
+   grace wake, re-run `moonlight_gate.py check` before the next step and sleep to
+   its `until` unless it says `work`.
 2. Count the `- [ ]` lines in `## Leads`, then
    `S/scripts/moonlight_launch.sh <slug> --reviewer`. Poll it like a task.
 3. When the reviewer is done, `claude stop` and `claude rm` it by id. If it added

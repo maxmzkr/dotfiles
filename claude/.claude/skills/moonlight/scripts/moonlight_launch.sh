@@ -57,9 +57,9 @@ fi
 cwd=${cwd:-$PWD}
 cwd=${cwd/#\~/$HOME}
 
-# A stop request left over from a session that was killed before its hook
-# consumed it would let the next session stop at once; old hook state would
-# count toward the next session's no-progress limit.
+# The stop hook leaves the .stop file in place, so a request from the previous
+# session would let this one stop at once; clear it here. Old hook state would
+# count toward this session's no-progress limit.
 rm -f "$mdir/tasks/$slug.stop" "$mdir/tasks/$slug.hookstate.json"
 
 read -r -a extra <<<"${MOONLIGHT_CLAUDE_ARGS:-}"
