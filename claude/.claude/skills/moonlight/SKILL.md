@@ -20,8 +20,10 @@ Files in `M`: `config.json`, `board.md`, `scope.md`, `tasks/<slug>.md`,
 `mornings/<YYYY-MM-DD>.md` (named for the morning it is read), `spend/<night>.json`.
 
 Requires the `moonlight_stop.py` Stop hook registered in `~/.claude/settings.json`.
-Task sessions get `MOONLIGHT_TASK=<slug>` from the launcher and the hook does
-nothing without it.
+The launcher sets `MOONLIGHT_TASK=<slug>` and records the session's full id under
+the task's `## Sessions`. The hook acts only on a session with both, so a session
+that stops in the seconds before the launcher records its id just stops, and the
+next poll treats it as finished.
 
 ## Never use a Claude wake-up to sleep
 
@@ -85,10 +87,13 @@ Never idle while the gate says `work`.
 
 ## 4. Polling and stopping a task
 
-On each poll wake, with the session's full id `<uuid>` (from `## Sessions`) and
-its short id `<id>` (the uuid's first 8 characters). `claude stop` and `claude rm`
-take `<id>`; `claude stop <name>` has failed to find a session `claude agents`
-listed, so don't rely on names there.
+`<uuid>` is the session's full id from `## Sessions`, `<id>` its first 8
+characters. `claude stop` and `claude rm`
+take `<id>`: `claude stop <name>` reports no matching session even while
+`claude agents` lists it. `SendMessage` is the opposite: address it by the name,
+`moonlight-<slug>`.
+
+On each poll wake, check:
 - **Limit:** the gate no longer says `work`.
 - **Context:** `~/.cache/claude/sessions/<uuid>.json` has `used_percentage` at or
   over `context_restart_pct`.
@@ -144,10 +149,16 @@ Plain markdown, nothing decorative.
 
 ## 7. Day
 
-Answer Max's questions from the task files. When the file isn't enough, resume
-that task's session (`claude --resume <uuid>`) or tell Max to
-(`claude attach moonlight-<slug>` while one runs). Edit the board only when he
-asks. Keep sleeping on the gate; at `offline` it says `work` and the loop resumes
+Answer Max's questions from the task files first. When only the session's own
+context can answer, ask a non-interactive fork of it:
+
+`MOONLIGHT_TASK= claude --resume <uuid> --fork-session -p "<question>" < /dev/null`
+
+Never plain `claude --resume <uuid>` from Bash: it opens an interactive session
+and hangs. `--fork-session` is required while the session runs in the background
+and harmless after; the fork leaves only a transcript, nothing to `claude rm`.
+For a look of his own, Max can run `claude attach <id>` while the session runs,
+or `claude --resume <uuid>` once it's stopped. Edit the board only when he asks. Keep sleeping on the gate; at `offline` it says `work` and the loop resumes
 without a prompt from Max.
 
 ## 8. Read discipline

@@ -69,6 +69,8 @@ errors per day) and how that number was measured.
 - Latency needs measured traces or percentiles before, and what the change removes.
 
 Anything not measured is labeled `unmeasured` and ranks below measured findings.
+Use the word `unmeasured` only as that label: the stop hook matches it anywhere
+under `## Findings`.
 Prefer creating a measurement over estimating one. If only Max can unblock the
 measurement (a BQ query over budget, an access you lack), add a `needs-max` lead
 saying exactly what would measure it, and relabel the finding `not measured

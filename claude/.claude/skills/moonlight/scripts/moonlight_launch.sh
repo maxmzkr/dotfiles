@@ -49,8 +49,9 @@ cwd=${cwd:-$PWD}
 cwd=${cwd/#\~/$HOME}
 
 # A stop request left over from a session that was killed before its hook
-# consumed it would let the next session stop at once.
-rm -f "$mdir/tasks/$slug.stop"
+# consumed it would let the next session stop at once; old hook state would
+# count toward the next session's no-progress limit.
+rm -f "$mdir/tasks/$slug.stop" "$mdir/tasks/$slug.hookstate.json"
 
 read -r -a extra <<<"${MOONLIGHT_CLAUDE_ARGS:-}"
 
@@ -119,7 +120,14 @@ for a in json.load(sys.stdin):
   [ -n "$uuid" ] && break
   sleep 1
 done
-uuid=${uuid:-$short}
+if [ -z "$uuid" ]; then
+  # The stop hook matches the full id under ## Sessions, so a session recorded
+  # by its short id would run unchecked. Don't leave one running.
+  claude stop "$short" >/dev/null 2>&1 || true
+  claude rm "$short" >/dev/null 2>&1 || true
+  echo "session $short not found in claude agents --json; stopped and removed it" >&2
+  exit 1
+fi
 
 python3 - "$task" "$(date -Iseconds) $name $uuid ($kind)" <<'PY'
 import re, sys
