@@ -13,6 +13,13 @@ round trip — the point of this section is that the hook never has to fire.
 
 Human co-authors are unaffected: `Co-authored-by: Real Person <them@example.com>` is fine.
 
+## Superpowers docs stay uncommitted
+
+Never commit anything under `docs/superpowers/` (specs, plans) or `.superpowers/`, whatever
+`superpowers:brainstorming` says ("committed") or the commit steps `writing-plans` puts in
+a plan. Write the files there and leave them untracked: they are working notes, not part of
+the branch. This overrides those skills, which repeat the instruction every time they load.
+
 ## Go tests
 
 **Assertions.** Use `testify`: `require` for anything the rest of the test depends on
