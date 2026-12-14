@@ -45,8 +45,13 @@ def _load(path: Path) -> dict:
 
 
 def parse_ref(ref: str) -> tuple[str, str, str]:
-    project, rest = ref.split(":", 1)
-    location, job_id = rest.split(".", 1)
+    try:
+        project, rest = ref.split(":", 1)
+        location, job_id = rest.split(".", 1)
+    except ValueError:
+        raise ValueError(f"bad job ref {ref!r}, want <project>:<location>.<job_id>") from None
+    if not (project and location and job_id):
+        raise ValueError(f"bad job ref {ref!r}, want <project>:<location>.<job_id>")
     return project, location, job_id
 
 
@@ -63,8 +68,9 @@ def record(ref: str, fetch_job, cfg: Config, now: datetime) -> tuple[float, floa
     """Returns (this job's cost, new nightly total)."""
     job = fetch_job(ref)
     stats = job.get("statistics", {})
-    reservation = bool(stats.get("reservation_usage")) or bool(
-        stats.get("reservationId") or job.get("reservationId"))
+    reservation = bool(stats.get("reservation_id")
+                       or (job.get("configuration") or {}).get("reservation")
+                       or stats.get("reservation_usage") or stats.get("reservationId"))
     slot_ms = int(stats.get("totalSlotMs") or 0)
     nbytes = int((stats.get("query") or {}).get("totalBytesBilled") or 0)
     usd = job_cost_usd(slot_ms, nbytes, reservation, cfg)
@@ -94,14 +100,20 @@ def main(argv: list[str]) -> int:
     cfg = load_config(moonlight_dir() / "config.json")
     now = datetime.now(ZoneInfo(cfg.tz))
     cmd, arg = argv[1], argv[2]
-    if cmd == "estimate":
-        print(f"{int(arg) / 2**40 * cfg.ondemand_tib_usd:.4f}")
-        return 0
-    if cmd == "record":
-        usd, total = record(arg, bq_show, cfg, now)
-        print(f"cost ${usd:.6f}  night total ${total:.6f}")
-        return 0
-    code, remaining = allow(float(arg), cfg, now)
+    try:
+        if cmd == "estimate":
+            print(f"{int(arg) / 2**40 * cfg.ondemand_tib_usd:.4f}")
+            return 0
+        if cmd == "record":
+            parse_ref(arg)
+            usd, total = record(arg, bq_show, cfg, now)
+            print(f"cost ${usd:.6f}  night total ${total:.6f}")
+            return 0
+        est = float(arg)
+    except ValueError as e:
+        print(f"usage error: {e}", file=sys.stderr)
+        return 2
+    code, remaining = allow(est, cfg, now)
     if code:
         print(f"over budget: ${remaining:.2f} remaining of ${cfg.bq_nightly_usd}")
     return code

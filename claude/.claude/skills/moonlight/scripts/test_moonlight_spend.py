@@ -56,7 +56,7 @@ class TestRecord(SpendCase):
         now = at(2026, 12, 15, 23, 0)
         job = {"statistics": {"totalSlotMs": "3600000",
                               "query": {"totalBytesBilled": "0"},
-                              "reservation_usage": [{"name": "r", "slotMs": "3600000"}]}}
+                              "reservation_id": "p:US.res"}}
         fetch = lambda ref: job
         c1 = spend.record("p:US.j1", fetch, Config(), now)
         total = spend.record("p:US.j2", fetch, Config(), now)[1]
@@ -65,6 +65,31 @@ class TestRecord(SpendCase):
         ledger = json.loads((Path(self.tmp.name) / "spend" / "2026-12-15.json").read_text())
         self.assertEqual([j["job_id"] for j in ledger["jobs"]], ["j1", "j2"])
         self.assertEqual(ledger["jobs"][0]["project"], "p")
+
+
+    def test_record_bills_job_without_reservation_at_ondemand_rate(self):
+        now = at(2026, 12, 15, 23, 0)
+        job = {"statistics": {"totalSlotMs": "9999",
+                              "query": {"totalBytesBilled": str(2**40)}}}
+        usd, total = spend.record("p:US.j1", lambda ref: job, Config(), now)
+        self.assertAlmostEqual(usd, 6.25)
+        self.assertAlmostEqual(total, 6.25)
+
+    def test_record_detects_reservation_from_configuration(self):
+        now = at(2026, 12, 15, 23, 0)
+        job = {"configuration": {"reservation": "p:US.res"},
+               "statistics": {"totalSlotMs": "3600000",
+                              "query": {"totalBytesBilled": str(2**40)}}}
+        usd, _ = spend.record("p:US.j1", lambda ref: job, Config(), now)
+        self.assertAlmostEqual(usd, 0.06)
+
+
+class TestCli(unittest.TestCase):
+    def test_malformed_estimate_exits_2(self):
+        self.assertEqual(spend.main(["x", "allow", "abc"]), 2)
+
+    def test_malformed_ref_exits_2(self):
+        self.assertEqual(spend.main(["x", "record", "nonsense"]), 2)
 
 
 class TestAllow(SpendCase):
