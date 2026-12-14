@@ -131,6 +131,14 @@ class StatuslineWritesTest(unittest.TestCase):
         run_statusline(payload(rate_limits=rl), self.home)
         self.assertEqual(self.read_usage()["five_hour"], rl["five_hour"])
 
+    def test_equal_payload_refreshes_observed_at(self):
+        w = {"used_percentage": 50, "resets_at": 1800000000}
+        self.seed_usage({"five_hour": w, "observed_at": 111})
+        run_statusline(payload(rate_limits={"five_hour": w}), self.home)
+        got = self.read_usage()
+        self.assertEqual(got["five_hour"], w)
+        self.assertGreater(got["observed_at"], 111)
+
 
 if __name__ == "__main__":
     unittest.main()

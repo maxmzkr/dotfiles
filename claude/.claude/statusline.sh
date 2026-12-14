@@ -42,7 +42,8 @@ printf '%s' "$input" | jq -rj '
     | (if ($r.five_hour != null or $r.seven_day != null) then
          ({five_hour: win($r.five_hour; $o.five_hour),
            seven_day: win($r.seven_day; $o.seven_day)}) as $m
-         | if ($m.five_hour != $o.five_hour or $m.seven_day != $o.seven_day) then
+         | if (($r.five_hour != null and $m.five_hour == $r.five_hour)
+             or ($r.seven_day != null and $m.seven_day == $r.seven_day)) then
              "usage.json\t" + ($m + {observed_at: $t} | with_entries(select(.value != null)) | tojson)
            else empty end
        else empty end),
