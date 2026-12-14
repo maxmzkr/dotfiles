@@ -12,8 +12,8 @@ Highlights:
   switching in means you saw it.
 - **Claude Code state** is not in the status line: its hooks set `@claude_state` on
   their pane and the kitty sidebar (`kitty/.config/kitty/claude_sidebar/`) shows it.
-  The one piece that lives here is `client-session-changed` turning that session's
-  `done` panes `idle`, so a green `✓` in the sidebar means finished and not yet seen.
+  Switching sessions deliberately doesn't touch it — only the sidebar's right-click
+  marks a pane read, so jumping to a session to glance at it keeps its `✓`.
 - Solarized-light theme via `tmux-colors-solarized`
 - TPM plugins: tpm, tmux-sensible, tmux-fzf, tmux-colors-solarized
 - `prefix S` runs the tmux-fzf session picker
