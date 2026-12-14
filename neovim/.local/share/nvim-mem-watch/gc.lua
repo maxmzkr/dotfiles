@@ -1,0 +1,5 @@
+local before = collectgarbage("count")
+collectgarbage("collect"); collectgarbage("collect")
+local after = collectgarbage("count")
+local n = 0; vim.uv.walk(function(h) if h:get_type()=="timer" then n=n+1 end end)
+return string.format("%s before=%dKB after_gc=%dKB timers=%d", os.date("%T"), before, after, n)

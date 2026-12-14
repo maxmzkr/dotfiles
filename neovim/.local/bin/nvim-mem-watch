@@ -1,0 +1,32 @@
+#!/bin/bash
+# Logs every nvim's RSS to rss.csv each run, and snapshots any nvim over the
+# threshold (at most hourly per pid) through its RPC socket, so the next one
+# that balloons can be diagnosed before the OOM killer takes it.
+LIB=$HOME/.local/share/nvim-mem-watch
+OUT=${NVIM_MEM_DIR:-$HOME/.cache/nvim-mem}
+THRESH_KB=${NVIM_MEM_THRESH_KB:-1500000}
+mkdir -p "$OUT"
+csv=$OUT/rss.csv
+if [ -f "$csv" ] && [ "$(stat -c %s "$csv")" -gt 20000000 ]; then
+  tail -n 100000 "$csv" > "$csv.tmp" && mv "$csv.tmp" "$csv"
+fi
+for p in $(pgrep -x nvim); do
+  pp=$(ps -o ppid= -p "$p" | tr -d ' ')
+  [ "$(ps -o comm= -p "$pp")" = nvim ] || continue # the server half; the parent is the TUI
+  rss=$(ps -o rss= -p "$p" | tr -d ' ')
+  [ -n "$rss" ] || continue
+  echo "$(date -Is),$p,$rss,$(readlink /proc/$p/cwd)" >> "$csv"
+  [ "$rss" -ge "$THRESH_KB" ] || continue
+  [ -n "$(find "$OUT" -name "snap-$p-*.txt" -newermt '-1 hour' | head -1)" ] && continue
+  sock=/run/user/$(id -u)/nvim.$p.0
+  f="$OUT/snap-$p-$(date +%m%d-%H%M).txt"
+  {
+    echo "pid=$p rss=${rss}KB etime=$(ps -o etime= -p "$p") cwd=$(readlink /proc/$p/cwd)"
+    grep -E 'VmHWM|VmRSS|RssAnon' /proc/$p/status
+    echo "children:"; ps -o pid,rss,etime,args --ppid "$p" | cut -c1-200
+    for l in mallinfo probe timers reg walk; do
+      echo "== $l"; timeout 120 nvim --server "$sock" --remote-expr "luaeval('dofile(\"$LIB/$l.lua\")')" 2>&1; echo
+    done
+  } > "$f"
+  notify-send -u normal "nvim $p at $((rss / 1024)) MB" "snapshot: $f" 2>/dev/null || true
+done

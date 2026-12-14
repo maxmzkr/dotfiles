@@ -1,0 +1,7 @@
+[Unit]
+Description=Log nvim RSS and snapshot any nvim that balloons
+
+[Service]
+Type=oneshot
+ExecStart=%h/.local/bin/nvim-mem-watch
+Nice=10
