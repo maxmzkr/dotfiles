@@ -1,0 +1,13 @@
+{
+  "tz": "America/Chicago",
+  "offline": "17:00",
+  "online": "09:00",
+  "weekend": ["sat", "sun"],
+  "bq_nightly_usd": 10,
+  "slot_hour_usd": 0.06,
+  "ondemand_tib_usd": 6.25,
+  "poll_minutes": 15,
+  "stall_minutes": 30,
+  "context_restart_pct": 60,
+  "cwd": ""
+}

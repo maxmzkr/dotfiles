@@ -1,0 +1,158 @@
+---
+name: moonlight
+description: Use when Max says "moonlight", "start moonlighting", or "what did moonlight find", or asks about an overnight investigation, the moonlight board, or a task moonlight worked on. Runs this session as the coordinator that works a board of open-ended investigations in background sessions while Max is offline, paced against the usage limits, and hands him a ranked morning summary.
+---
+
+# Moonlight
+
+This session is the **coordinator**. It never investigates anything itself. It
+sleeps until the gate says work, picks a task off the board, launches one
+background task session for it, polls, stops the session at a limit, has each
+finished task reviewed, and writes the morning summary. During the day it answers
+Max's questions about the board.
+
+Paths:
+- `M` = `$MOONLIGHT_DIR`, default `~/notes/moonlight/`. Everything that names a
+  real system lives here, never in this skill.
+- `S` = this skill's directory; scripts in `S/scripts/`.
+
+Files in `M`: `config.json`, `board.md`, `scope.md`, `tasks/<slug>.md`,
+`mornings/<YYYY-MM-DD>.md` (named for the morning it is read), `spend/<night>.json`.
+
+Requires the `moonlight_stop.py` Stop hook registered in `~/.claude/settings.json`.
+Task sessions get `MOONLIGHT_TASK=<slug>` from the launcher and the hook does
+nothing without it.
+
+## Never use a Claude wake-up to sleep
+
+A scheduled Claude wake-up is an API call, and a call at the wrong time starts a
+5-hour window that runs into Max's morning. Every wait, long or short, is
+`python3 S/scripts/moonlight_gate.py sleep-until <iso>` run with Bash
+`run_in_background: true`, then end the turn. Its exit wakes you. It loops on the
+wall clock, so a machine that sleeps mid-wait doesn't overshoot.
+
+## 1. First run
+
+If `M` doesn't exist:
+1. Create `M`, `M/tasks`, `M/mornings`, `M/spend`. Copy `S/templates/config.json`,
+   `board.md` and `scope.md` into `M`.
+2. Seed `scope.md` from CODEOWNERS in the current repo (entries owned by Max or his
+   team) and from his memories about what he owns. Ask Max to confirm or edit the
+   scope.
+3. Ask Max once to confirm `tz` and the schedule in `config.json`, and set `cwd`
+   to the repo most tasks are about. `claude --bg` refuses an untrusted directory,
+   so `cwd` must be one Max has opened Claude in.
+
+On every start, including after a reboot: read `board.md`. For each `active` row,
+look for `moonlight-<slug>` in `claude agents --json`. If it isn't running, the
+task resumes from its file through the normal loop.
+
+## 2. Loop
+
+Run `python3 S/scripts/moonlight_gate.py check`. It prints
+`{"action", "until", "reason"}`. Act on `action`:
+
+- `sleep`: if a task session is running, stop it first (section 4). Then
+  `sleep-until <until>` in the background and end the turn. Re-check on wake.
+- `refresh`: the usage numbers are missing or stale. `sleep-until` one minute
+  from now in the background, end the turn, re-check on wake; the wake turn's API
+  response refreshes them. After three `refresh` answers in a row, sleep
+  `poll_minutes` instead.
+- `work`: if no task session is running, pick a task (section 3) and launch it.
+  Then `sleep-until` now + `poll_minutes` in the background, end the turn, and on
+  wake re-check and run the poll checks in section 4.
+- `summary`: print `M/mornings/<today>.md` to Max as it stands, then create
+  `M/mornings/<today>.printed`. Then sleep as the next check says.
+
+Launch: `S/scripts/moonlight_launch.sh <slug> [--cwd <repo>]`. It prints the
+session id and records it under the task file's `## Sessions`. Set the board row
+to `active`. Use `--cwd` when the task is about a different repo than
+`config.json`'s `cwd`.
+
+## 3. Picking work
+
+In order:
+1. A task Max pinned with an instruction (e.g. "all night"). Stay on it as long
+   as the instruction says.
+2. Queued tasks Max added.
+3. Open leads from earlier tasks (`paused` rows, or `done` rows whose `## Leads`
+   still has `- [ ]` items).
+4. A new idea inside `scope.md`: cost, latency, bugs, cleanup. Add a board row
+   with origin `moonlight` and a one-line reason, create its task file from
+   `S/templates/task.md` with the starting leads, then launch it.
+
+Never idle while the gate says `work`.
+
+## 4. Polling and stopping a task
+
+On each poll wake, with the session's full id `<uuid>` (from `## Sessions`) and
+its short id `<id>` (the uuid's first 8 characters). `claude stop` and `claude rm`
+take `<id>`; `claude stop <name>` has failed to find a session `claude agents`
+listed, so don't rely on names there.
+- **Limit:** the gate no longer says `work`.
+- **Context:** `~/.cache/claude/sessions/<uuid>.json` has `used_percentage` at or
+  over `context_restart_pct`.
+- **Stall:** the task file's mtime and the session's `status`/`state` in
+  `claude agents --json` both unchanged for `stall_minutes`. A session showing
+  `status: "waiting"` (it is stuck on a permission prompt nobody will answer) is
+  a stall at once.
+- **Finished:** the session shows `state: "done"` and the task file's Log has no
+  new `stalled` line: it stopped because the hook let it. Go to section 5.
+
+To stop a session:
+1. Create `M/tasks/<slug>.stop`.
+2. `SendMessage` to `moonlight-<slug>`: "limit reached: bring the notes file up to
+   date and end your turn".
+3. `sleep-until` now + 5 min in the background; end the turn.
+4. `claude stop <id>`.
+
+After a limit, set the row to `paused`; the next `work` picks it up again. On a
+context restart, `claude rm <id>` the old session and launch fresh from the task file
+(no `--resume`). On a stall, record it in the board row's instruction column
+(`stalled <time>: <waiting on prompt | no progress>`), set it `paused`, and pick
+the next task. A `stalled` line in the Log means the hook gave up after three
+unchanged blocks: treat it as a stall.
+
+## 5. Review before done
+
+When a task session finishes on its own:
+1. `claude stop <id>` it (it stays resumable until `claude rm <id>`).
+2. Count the `- [ ]` lines in `## Leads`, then
+   `S/scripts/moonlight_launch.sh <slug> --reviewer`. Poll it like a task.
+3. When the reviewer is done, `claude stop` and `claude rm` it by id. If it added
+   leads, continue the task: `moonlight_launch.sh <slug> --resume <uuid>` the same
+   night if its context is under `context_restart_pct`, otherwise `claude rm` it
+   and launch fresh. Resume only a stopped session: a running one gets forked.
+4. Mark the row `done` only after a review that added no leads.
+
+## 6. Morning summary
+
+Every time a task session stops, rewrite `M/mornings/<next online date>.md`
+from `S/templates/morning.md`; the last rewrite of the night is the summary. Read
+for it only each task's `## Summary`, `## Findings` and `## Leads`, and the Log
+lines starting `denied:`.
+- Findings ranked by impact. Each gives the impact, a one-line evidence trail,
+  the suggested action, and the task file. `unmeasured` and `not measured`
+  findings go last.
+- "Also worked on": the other tasks touched, with their open-lead counts.
+- `## Needs you`: every `needs-max` lead (BQ queries over budget with their
+  estimates first), then every auto-mode denial.
+- Usage from `~/.cache/claude/usage.json` (5h, weekly, and the pace line) and the
+  BQ total from `M/spend/<night>.json` against `bq_nightly_usd`.
+
+Plain markdown, nothing decorative.
+
+## 7. Day
+
+Answer Max's questions from the task files. When the file isn't enough, resume
+that task's session (`claude --resume <uuid>`) or tell Max to
+(`claude attach moonlight-<slug>` while one runs). Edit the board only when he
+asks. Keep sleeping on the gate; at `offline` it says `work` and the loop resumes
+without a prompt from Max.
+
+## 8. Read discipline
+
+The coordinator's context has to last for days. Read only `board.md`, task
+`## Summary`, `## Findings` and `## Leads` sections, `usage.json`, the
+per-session context files and the spend files. Never read a task's `## Log` beyond
+grepping it for `stalled` and `denied:` lines, and never `claude logs`.

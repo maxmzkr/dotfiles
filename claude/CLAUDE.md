@@ -37,6 +37,17 @@ package rather than split across the two.
     prevents is being handed only the last two steps. Its `references/` — the
     name-to-handle directory and the repo's non-Actions checks — are work-private and
     absent here; the skill creates the directory on its first miss.
+  - `moonlight` turns the session Max says "moonlight" in into a coordinator that
+    works a board of open-ended investigations while he's offline, one
+    `claude --bg` session per task, and hands him a ranked summary in the morning.
+    The pacing is a script, not judgment: `moonlight_gate.py` answers work, sleep,
+    refresh or summary from the schedule and the usage limits, and every wait is
+    its wall-clock `sleep-until` in a background shell, because a Claude wake-up
+    at the wrong hour starts a 5-hour window that runs into the work morning.
+    `moonlight_spend.py` holds BigQuery to a nightly budget. A finished task is
+    `done` only after a fresh reviewer session adds no leads to it. Everything
+    that names a real system — board, scope, config, task notes — lives in
+    `~/notes/moonlight/`, so the skill itself is generic.
 - `.claude/hooks/` — hook scripts, registered in `settings.json` by **absolute
   path**, so this package must be stowed before Claude Code runs — a missing hook
   file makes every `Bash` call fail, not just the writes it guards.
@@ -61,6 +72,13 @@ package rather than split across the two.
     new message is exempt: it reuses a message that already exists, and the
     trailer-bearing commits already on this repo's main are kept deliberately.
     Escape hatch: `COMMIT_TRAILER_CHECK=off`.
+  - `moonlight_stop.py` (Stop) keeps a moonlight task session working: it refuses
+    the stop while the task file's `## Leads` has an open item not tagged
+    `needs-max`, or `## Findings` has an `unmeasured` line, and says which to take
+    next. It exists because an unattended session ends at the first plausible
+    story, whatever its brief says. It does nothing unless `MOONLIGHT_TASK` names
+    a task, so registering it globally is safe, and it can't trap a session: a
+    `tasks/<slug>.stop` file or three blocks with the file unchanged let it stop.
 
   Tests: `python3 -m unittest discover` in the hooks directory (stdlib
   `unittest`, no pytest — they drive real repos in temp dirs). Run it against the
@@ -76,7 +94,10 @@ package rather than split across the two.
   first API response of a session, which is why the no-messages case prints `ctx
   --` rather than `0%`; `context_window_size` is read from the payload rather than
   assumed, so a `[1m]` session shows `/1M` and not `/200k`. Unlike a missing hook, a
-  broken status line only blanks the line.
+  broken status line only blanks the line. One side effect, a second `jq` behind a
+  guard that can't blank the line: it writes the account's usage limits to
+  `~/.cache/claude/usage.json` and each session's context percentage to
+  `~/.cache/claude/sessions/<id>.json`, which is how `moonlight` paces itself.
 - `.claude/CLAUDE.md` — user-level instructions loaded in every project (Go test
   conventions and the no-attribution-trailer rule live here). Distinct from this
   file, which stows to `~/CLAUDE.md` and documents the package.
