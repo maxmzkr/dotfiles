@@ -105,6 +105,15 @@
             "command": "f=/home/max/.claude/hooks/bq_project_check.py; [ -f \"$f\" ] && python3 -S \"$f\"; true"
           }
         ]
+      },
+      {
+        "matcher": "Bash|mcp__.*__merge_pull_request",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "f=/home/max/.claude/hooks/merge_method_check.py; [ -f \"$f\" ] && python3 -S \"$f\"; true"
+          }
+        ]
       }
     ],
     "PostToolUse": [
