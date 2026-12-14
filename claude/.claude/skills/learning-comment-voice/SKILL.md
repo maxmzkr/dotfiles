@@ -12,7 +12,9 @@ description: >-
   description", "capture my PR edits"), and before drafting any PR body. Also
   use right after Max finishes a rebase where he reworded commit messages ("I
   reworded the commits", "capture my commit messages"), and before writing or
-  rewriting any commit message.
+  rewriting any commit message. Also use before writing or rewriting any Jira
+  ticket description, right after Claude writes one, and when Max says he edited
+  a ticket ("I fixed up the ticket", "capture my Jira edits").
 ---
 
 # Learning comment voice
@@ -184,7 +186,61 @@ A message he amends outside a rebase (`git commit --amend` in his editor) logs t
 same `commit (amend)` as Claude's and cannot be told apart, so it is not captured.
 Ask him to reword through `git rebase -i` when the wording should be learned.
 
+## Capture: Jira tickets
+
+Jira credits every edit to Max, Claude's through the Atlassian connector included,
+and its changelog cannot tell them apart. So provenance is kept locally: every
+time Claude creates a ticket or writes its description, it records the
+description as Jira now returns it.
+
+```bash
+# right after Claude's create or edit: getJiraIssue with
+# responseContentFormat=markdown, description saved to /tmp/desc.md
+python3 ~/.claude/skills/learning-comment-voice/scripts/voice_jira.py \
+    draft <KEY> --description-file /tmp/desc.md
+```
+
+Record what Jira *returns*, not what you sent: Jira re-renders markdown (escaping,
+heading style), and the capture compares like with like.
+
+When Max says he edited a ticket, fetch the description the same way, write the
+ticket's summary, issue type and parent summary to `/tmp/code.txt`, and run:
+
+```bash
+python3 ~/.claude/skills/learning-comment-voice/scripts/voice_jira.py \
+    extract <KEY> --description-file /tmp/desc.md \
+    --code-file /tmp/code.txt --out /tmp/jira-candidates.json
+```
+
+Then run `draft` again with the same description, so the next capture only sees
+newer edits, and run steps 3-7 above on `/tmp/jira-candidates.json`, with these
+differences:
+
+- The describing subagent gets the candidate's `code`, never the description, and
+  describes what work the ticket asks for.
+- `commit` and `path` are the ticket key; `repo` is the Jira site and project, e.g.
+  `example.atlassian.net/PROJ`; `enclosing` is `None`.
+- Deleted paragraphs are the draft he cut. Report them in step 7 and stop there.
+
+A ticket with no recorded draft is captured whole, as his. Run `draft` on every
+ticket Claude writes, or its next capture claims Claude's text.
+
+## Capture: approved text
+
+Max doesn't hand-write most text; text Claude wrote counts as his once he says it is
+good enough to be his own words. Capture it **only on his explicit say-so, for the
+items he names** — never because a draft went unedited.
+
+Run the matching capture with no draft to diff against, so the whole text is the
+candidate (for Jira: `voice_jira.py --drafts <empty dir> extract ...`), then steps 3-7
+as usual with `commit` set to `approved-draft`. That flag separates approved Claude
+text from text he typed, so it can be filtered or dropped later. `path` keeps the
+ticket key or file path.
+
 ## Query
+
+Before drafting a Jira ticket description, run step 2 below with `--placement
+jira-ticket --language markdown` and a one-line situation describing the work.
 
 Before drafting a PR body, run step 2 below with `--placement pr-body
 --language markdown` and a one-line situation describing the change.
@@ -229,7 +285,8 @@ returning the whole filtered corpus.
 ## Red flags — STOP
 
 - Capturing from a diff Claude wrote, or from a tree Claude has touched since Max
-  handed it back.
+  handed it back — unless Max approved that text as his own ("Capture: approved
+  text"), and then only with `commit: approved-draft`.
 - Letting the describing subagent see the comment.
 - Storing Claude's original comment text anywhere in a record.
 - Writing a vector into a record — vectors are derived and live in the index.
