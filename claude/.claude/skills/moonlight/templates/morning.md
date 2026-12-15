@@ -1,6 +1,8 @@
 # Moonlight — {{Day YYYY-MM-DD}} ({{offline}} → {{online}})
 
-1. **{{Action}} — {{impact as a number}}.** {{One-line evidence trail.}} Suggest: {{action}}. → tasks/{{slug}}.md
+Reviewed: {{n}} findings. Not reviewed: {{n}} ({{reason, e.g. paused at a limit before review}}).
+
+1. **{{Action}} — {{impact as a number}}.** {{Not reviewed: reason, when it applies.}} {{One-line evidence trail.}} Suggest: {{action}}. → tasks/{{slug}}.md
 2. **...**
 
 Also worked on: {{task}} (no action yet, {{n}} open leads), {{task}} (dropped: {{reason}}).

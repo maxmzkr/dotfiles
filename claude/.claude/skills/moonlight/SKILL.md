@@ -168,6 +168,12 @@ lines starting `denied:`.
 - Findings ranked by impact. Each gives the impact, a one-line evidence trail,
   the suggested action, and the task file. `unmeasured` and `not measured`
   findings go last.
+- Review state, always stated. A task's findings count as reviewed only when the
+  last entry under its `## Sessions` is a reviewer that finished and the Findings
+  haven't changed since. Every other finding, and any ticket draft built from it,
+  is marked **Not reviewed** with the reason (paused at a limit before it
+  finished, or the review's leads are still open). The summary's first line says
+  how many findings were reviewed and how many weren't.
 - "Also worked on": the other tasks touched, with their open-lead counts.
 - `## Needs you`: every `needs-max` lead (BQ queries over budget with their
   estimates first), then every auto-mode denial.
