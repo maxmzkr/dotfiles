@@ -270,21 +270,19 @@ def decide(now: datetime, usage: dict | None, cfg: Config, r: float,
     if window_open and five.get("used_percentage", 100) >= 40:
         return sleep(_from_epoch(five_reset, tz), "5-hour window at or over 40%")
 
-    # 5. Weekly pace, or the floor in the last day. The pace line spreads the
-    # week over its weekday time only: it rises on work days and stays flat
-    # across the weekend, so Friday night ends where Monday morning starts.
+    # 5. Weekly pace. Each weekday adds a seventh of the week, and the line stays
+    # flat across the weekend: Friday night ends where Monday morning starts, at
+    # 5/7 of the week, so about 2/7 is still left when the week resets.
     reset = _from_epoch(week["resets_at"], tz)
     used = week.get("used_percentage", 100)
-    if reset.astimezone(UTC) - now_u <= timedelta(hours=24):
-        if used >= 100 - 0.4 * r:
-            return sleep(reset, "weekly usage at the end-of-week floor")
-    else:
-        week_start = reset.astimezone(UTC) - WEEK
-        total = _weekday_seconds(week_start, reset, cfg, tz)
-        elapsed = _weekday_seconds(week_start, now_u, cfg, tz)
-        if used > 100 * elapsed / total:
-            catch_up = _weekday_instant(week_start, min(used, 100) / 100 * total, cfg, tz).astimezone(tz)
-            return sleep(catch_up, "weekly usage over pace")
+    week_start = reset.astimezone(UTC) - WEEK
+    elapsed = _weekday_seconds(week_start, now_u, cfg, tz)
+    if used > 100 * elapsed / WEEK.total_seconds():
+        target = min(used, 100) / 100 * WEEK.total_seconds()
+        if target >= _weekday_seconds(week_start, reset, cfg, tz):
+            return sleep(reset, "weekly usage over this week's weekday share")
+        catch_up = _weekday_instant(week_start, target, cfg, tz).astimezone(tz)
+        return sleep(catch_up, "weekly usage over pace")
 
     # 6. Do not start a window that runs into a work morning.
     if start_blocked:
