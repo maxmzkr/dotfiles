@@ -24,6 +24,7 @@ Usage:
   moonlight_gate.py sleep-until <iso8601>
 """
 import json
+import math
 import os
 import statistics
 import sys
@@ -55,6 +56,11 @@ class Config:
     poll_minutes: int = 15
     stall_minutes: int = 30
     context_restart_pct: int = 60
+    # Nights starting on these days don't run (from that day's offline to the
+    # next other day's online), and their hours add nothing to the weekly pace.
+    rest_days: list = field(default_factory=lambda: ["fri", "sat"])
+    # Weekly % kept unused at all times, for Max to use on a page.
+    weekly_reserve_pct: float = 10
 
 
 @dataclass
@@ -105,6 +111,12 @@ def load_config(path: Path) -> Config:
             raise ConfigError(f"{path}: {key} must be \"HH:MM\", got {getattr(cfg, key)!r}") from e
     if not isinstance(cfg.weekend, list) or not set(DAY_NAMES) - set(cfg.weekend):
         raise ConfigError(f"{path}: weekend must be a list of day names leaving a work day")
+    if not isinstance(cfg.rest_days, list) or not set(cfg.rest_days) <= set(DAY_NAMES) \
+            or not set(DAY_NAMES) - set(cfg.rest_days):
+        raise ConfigError(f"{path}: rest_days must be a list of day names leaving a day that runs")
+    r = cfg.weekly_reserve_pct
+    if not isinstance(r, (int, float)) or isinstance(r, bool) or not 0 <= r < 100:
+        raise ConfigError(f"{path}: weekly_reserve_pct must be a number from 0 to below 100, got {r!r}")
     for key in ("poll_minutes", "stall_minutes", "context_restart_pct"):
         v = getattr(cfg, key)
         if not isinstance(v, (int, float)) or isinstance(v, bool) or v <= 0:
@@ -146,8 +158,12 @@ def _is_work_time(now: datetime, cfg: Config, tz: ZoneInfo) -> bool:
     return _at_local(local.date(), cfg.online, tz) <= local < _at_local(local.date(), cfg.offline, tz)
 
 
-def _weekday_spans(start: datetime, end: datetime, cfg: Config, tz: ZoneInfo):
-    """UTC (from, to) spans of [start, end) that fall on non-weekend local dates."""
+def _is_rest_day(day, cfg: Config) -> bool:
+    return DAY_NAMES[day.weekday()] in cfg.rest_days
+
+
+def _counted_spans(start: datetime, end: datetime, cfg: Config, tz: ZoneInfo):
+    """UTC (from, to) spans of [start, end) on local dates that are not rest days."""
     start_u, end_u = start.astimezone(UTC), end.astimezone(UTC)
     day = start.astimezone(tz).date()
     while True:
@@ -156,24 +172,43 @@ def _weekday_spans(start: datetime, end: datetime, cfg: Config, tz: ZoneInfo):
         if day_u >= end_u:
             return
         lo, hi = max(day_u, start_u), min(next_u, end_u)
-        if lo < hi and not _is_weekend(day, cfg):
+        if lo < hi and not _is_rest_day(day, cfg):
             yield lo, hi
         day += timedelta(days=1)
 
 
-def _weekday_seconds(start: datetime, end: datetime, cfg: Config, tz: ZoneInfo) -> float:
-    return sum((hi - lo).total_seconds() for lo, hi in _weekday_spans(start, end, cfg, tz))
+def _counted_seconds(start: datetime, end: datetime, cfg: Config, tz: ZoneInfo) -> float:
+    return sum((hi - lo).total_seconds() for lo, hi in _counted_spans(start, end, cfg, tz))
 
 
-def _weekday_instant(start: datetime, seconds: float, cfg: Config, tz: ZoneInfo) -> datetime:
-    """First instant after `start` with `seconds` of weekday time behind it."""
+def _counted_instant(start: datetime, seconds: float, cfg: Config, tz: ZoneInfo) -> datetime:
+    """First instant after `start` with `seconds` of counted time behind it."""
     left = seconds
-    for lo, hi in _weekday_spans(start, start + 2 * WEEK, cfg, tz):
+    for lo, hi in _counted_spans(start, start + 2 * WEEK, cfg, tz):
         span = (hi - lo).total_seconds()
         if left <= span:
             return lo + timedelta(seconds=round(left))
         left -= span
-    raise ValueError("weekday time does not reach the target within two weeks")
+    raise ValueError("counted time does not reach the target within two weeks")
+
+
+def _rest_intervals(start: datetime, end: datetime, cfg: Config, tz: ZoneInfo):
+    """Rest intervals (local datetimes) that overlap [start, end), oldest first.
+
+    One interval runs from the offline of the first rest day in a run of rest
+    days to the online of the first day after the run.
+    """
+    day = start.astimezone(tz).date() - timedelta(days=7)
+    last = end.astimezone(tz).date()
+    while day <= last:
+        if _is_rest_day(day, cfg) and not _is_rest_day(day - timedelta(days=1), cfg):
+            e = day + timedelta(days=1)
+            while _is_rest_day(e, cfg):
+                e += timedelta(days=1)
+            lo, hi = _at_local(day, cfg.offline, tz), _at_local(e, cfg.online, tz)
+            if hi > start and lo < end:
+                yield lo, hi
+        day += timedelta(days=1)
 
 
 def _from_epoch(s: float, tz: ZoneInfo) -> datetime:
@@ -216,25 +251,56 @@ def decide(now: datetime, usage: dict | None, cfg: Config, r: float,
     now_u = now.astimezone(UTC)
     usage = usage or {}
     poll = timedelta(minutes=cfg.poll_minutes)
+    week = usage.get("seven_day")
+
+    # The weekly reserve, less what one poll and the stop grace can overshoot it
+    # by: a task spending a whole 40% window's share (0.4 * r) in an hour.
+    reserve = cfg.weekly_reserve_pct
+    stop_at = 100 - reserve - 0.4 * r * ((poll + STOP_GRACE) / timedelta(hours=1))
+
+    # The last rest of the week ends early enough to spend what's left down to
+    # the reserve before the reset, in 40% windows, with one window to spare.
+    reset = _from_epoch(week["resets_at"], tz) if week and week.get("resets_at") else None
+    last_rest = final_start = None
+    if reset is not None:
+        for lo, hi in _rest_intervals(reset - WEEK, reset, cfg, tz):
+            last_rest = (lo, hi)
+        need = max(stop_at - week.get("used_percentage", 100), 0)
+        want = reset - (math.ceil(need / (0.4 * r)) + 1) * WINDOW
+        if last_rest is not None:
+            final_start = min(max(last_rest[0], want), last_rest[1], reset)
+
+    def rest_end(t: datetime) -> datetime | None:
+        """Where the rest period holding `t` ends, or None outside one."""
+        for lo, hi in _rest_intervals(t, t + timedelta(seconds=1), cfg, tz):
+            end = final_start if (lo, hi) == last_rest else hi
+            if lo <= t < end:
+                return end
+        return None
 
     # 1. Off-hours only.
     if _is_work_time(now, cfg, tz):
         online_today = _at_local(now.date(), cfg.online, tz)
         if night_ran and now_u - online_today.astimezone(UTC) <= timedelta(minutes=10):
             return Decision("summary", None, "first minutes of the work day after a night that ran")
-        return Decision("sleep", _at_local(now.date(), cfg.offline, tz), "work hours")
+        offline = _at_local(now.date(), cfg.offline, tz)
+        return Decision("sleep", rest_end(offline) or offline, "work hours")
+
+    # 1b. Rest nights don't run.
+    if (end := rest_end(now)) is not None:
+        return Decision("sleep", end, "rest night")
 
     next_online = _next_online(now, cfg, tz)
     latest_start = next_online.astimezone(UTC) - WINDOW
     five = usage.get("five_hour") or {}
-    week = usage.get("seven_day")
     five_reset = five.get("resets_at")
     window_open = five_reset is not None and five_reset > now_u.timestamp()
     # With no window open, this turn's own API call has just started one.
     start_blocked = not window_open and now_u > latest_start
 
     def sleep(until: datetime, reason: str) -> Decision:
-        return Decision("sleep", clamp_wake(until, five_reset, cfg, tz), reason)
+        wake = clamp_wake(until, five_reset, cfg, tz)
+        return Decision("sleep", rest_end(wake) or wake, reason)
 
     # 2. A task still calling after the reset would start a window into the
     # work morning. Stop it while one poll plus the stop grace still fits.
@@ -270,19 +336,23 @@ def decide(now: datetime, usage: dict | None, cfg: Config, r: float,
     if window_open and five.get("used_percentage", 100) >= 40:
         return sleep(_from_epoch(five_reset, tz), "5-hour window at or over 40%")
 
-    # 5. Weekly pace. Each weekday adds a seventh of the week, and the line stays
-    # flat across the weekend: Friday night ends where Monday morning starts, at
-    # 5/7 of the week, so about 2/7 is still left when the week resets.
-    reset = _from_epoch(week["resets_at"], tz)
+    # 5. Weekly reserve and pace. Until the last rest ends, the line rises over
+    # the week's counted (non-rest) hours to 100 - reserve at the reset and stays
+    # flat on rest days. After it, only the reserve holds.
     used = week.get("used_percentage", 100)
-    week_start = reset.astimezone(UTC) - WEEK
-    elapsed = _weekday_seconds(week_start, now_u, cfg, tz)
-    if used > 100 * elapsed / WEEK.total_seconds():
-        target = min(used, 100) / 100 * WEEK.total_seconds()
-        if target >= _weekday_seconds(week_start, reset, cfg, tz):
-            return sleep(reset, "weekly usage over this week's weekday share")
-        catch_up = _weekday_instant(week_start, target, cfg, tz).astimezone(tz)
-        return sleep(catch_up, "weekly usage over pace")
+    if used >= stop_at:
+        return sleep(reset, "weekly usage at the reserve")
+    if final_start is None or now < final_start:
+        week_start = reset.astimezone(UTC) - WEEK
+        total = _counted_seconds(week_start, reset, cfg, tz)
+        elapsed = _counted_seconds(week_start, now_u, cfg, tz)
+        cap = 100 - reserve
+        if used > cap * elapsed / total:
+            target = used / cap * total
+            wake = final_start if final_start is not None else reset
+            if target < total:
+                wake = min(wake, _counted_instant(week_start, target, cfg, tz).astimezone(tz))
+            return sleep(wake, "weekly usage over pace")
 
     # 6. Do not start a window that runs into a work morning.
     if start_blocked:

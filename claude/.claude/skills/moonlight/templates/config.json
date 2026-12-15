@@ -9,5 +9,7 @@
   "poll_minutes": 15,
   "stall_minutes": 30,
   "context_restart_pct": 60,
+  "rest_days": ["fri", "sat"],
+  "weekly_reserve_pct": 10,
   "cwd": ""
 }

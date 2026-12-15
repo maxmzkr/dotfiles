@@ -73,52 +73,68 @@ class TestDecide(unittest.TestCase):
         self.assertEqual(d.action, "sleep")
         self.assertEqual(d.until, at(2026, 12, 8, 19, 30))
 
-    def test_weekly_over_pace_sleeps_until_pace_catches_up(self):
-        # Each weekday hour adds 1/168 of the week. Week started Mon 12:00; Tue 20:00
-        # is 32 weekday hours = 19.0%. 20% is 33.6h of weekday time: Tue 21:36.
-        now = at(2026, 12, 8, 20)
-        d = gate.decide(now, fresh(now, five=5, five_reset=at(2026, 12, 8, 23),
-                                   week=20, week_reset=at(2026, 12, 14, 12)), cfg(), 5)
-        self.assertEqual((d.action, d.until), ("sleep", at(2026, 12, 8, 21, 36)))
+    # With r=15 a 40% window is 6 weekly points, and one poll plus the stop grace
+    # can overshoot by 2, so work stops at 100 - 10 - 2 = 88%.
 
-    def test_weekly_pace_skips_weekend_hours_at_the_start_of_the_week(self):
-        # Week resets Sun 15:00, so it opens with 9 Sunday hours that add no allowance.
-        # Mon 18:30 is 18.5 weekday hours = 11.0%; 15% is 25.2h: Tue 01:12.
-        now = at(2026, 12, 14, 18, 30)
+    def test_pace_counts_sunday_to_thursday_up_to_the_reserve(self):
+        # Week resets Sun 15:00. Tue 17:00 is 9 + 24 + 17 = 50 of the 120 counted
+        # hours, so the line is 90% * 50/120 = 37.5%.
+        now = at(2026, 12, 15, 17)
         d = gate.decide(now, fresh(now, five=0, five_reset=now - timedelta(minutes=1),
-                                   week=15, week_reset=at(2026, 12, 20, 15)), cfg(), 5)
-        self.assertEqual((d.action, d.until), ("sleep", at(2026, 12, 15, 1, 12)))
-
-    def test_weekend_adds_no_weekly_allowance(self):
-        # Week started Wed 12:00. At Fri 20:00, 56 weekday hours = 33.3%.
-        # 36.25% is 60.9h of weekday time; Fri ends at 60h, so it is reached Mon 00:54.
-        now = at(2026, 12, 4, 20)
-        d = gate.decide(now, fresh(now, five=5, five_reset=at(2026, 12, 4, 23),
-                                   week=36.25, week_reset=at(2026, 12, 9, 12)), cfg(), 5)
-        self.assertEqual((d.action, d.until), ("sleep", at(2026, 12, 7, 0, 54)))
-
-    def test_weekend_keeps_two_sevenths_of_the_week(self):
-        # Week started Mon 00:00; by Sat all 120 weekday hours are behind it = 71.4%.
-        reset = at(2026, 12, 14)
-        now = at(2026, 12, 12, 12)
-        d = gate.decide(now, fresh(now, five=5, five_reset=now + timedelta(hours=2),
-                                   week=71, week_reset=reset), cfg(), 5)
+                                   week=30, week_reset=at(2026, 12, 20, 15)), cfg(), 15)
         self.assertEqual(d.action, "work")
-        d = gate.decide(now, fresh(now, five=5, five_reset=now + timedelta(hours=2),
-                                   week=72, week_reset=reset), cfg(), 5)
-        self.assertEqual((d.action, d.until), ("sleep", reset))
+
+    def test_weekly_over_pace_sleeps_until_pace_catches_up(self):
+        # 40% is 40/90 of the 120 counted hours = 53h20m: Tue 20:20.
+        now = at(2026, 12, 15, 17)
+        d = gate.decide(now, fresh(now, five=0, five_reset=now - timedelta(minutes=1),
+                                   week=40, week_reset=at(2026, 12, 20, 15)), cfg(), 15)
+        self.assertEqual((d.action, d.until), ("sleep", at(2026, 12, 15, 20, 20)))
 
     def test_weekly_catch_up_before_work_morning_wakes_at_online(self):
-        now = at(2026, 12, 8, 22)  # Tue; 25% is 42h of weekday time from Mon 12:00: Wed 06:00
-        d = gate.decide(now, fresh(now, five=5, five_reset=at(2026, 12, 8, 23),
-                                   week=25, week_reset=at(2026, 12, 14, 12)), cfg(), 5)
-        self.assertEqual((d.action, d.until), ("sleep", at(2026, 12, 9, 9)))
+        # 47.25% is 63 counted hours: Wed 06:00, too close to the work morning.
+        now = at(2026, 12, 15, 22)
+        d = gate.decide(now, fresh(now, five=0, five_reset=now - timedelta(minutes=1),
+                                   week=47.25, week_reset=at(2026, 12, 20, 15)), cfg(), 15)
+        self.assertEqual((d.action, d.until), ("sleep", at(2026, 12, 16, 9)))
 
     def test_weekly_catch_up_in_work_hours_wakes_at_offline(self):
-        now = at(2026, 12, 9, 0)  # Wed, 48 weekday hours = 28.6%; 35% at 58.8h: 10:48
-        d = gate.decide(now, fresh(now, five=5, five_reset=at(2026, 12, 9, 3),
-                                   week=35, week_reset=at(2026, 12, 14)), cfg(), 5)
-        self.assertEqual((d.action, d.until), ("sleep", at(2026, 12, 9, 17)))
+        # 50% is 66h40m counted: Wed 09:40, in work hours.
+        now = at(2026, 12, 16, 0)
+        d = gate.decide(now, fresh(now, five=5, five_reset=at(2026, 12, 16, 3),
+                                   week=50, week_reset=at(2026, 12, 20, 15)), cfg(), 15)
+        self.assertEqual((d.action, d.until), ("sleep", at(2026, 12, 16, 17)))
+
+    def test_over_pace_on_thursday_waits_for_the_final_stretch(self):
+        # Rest days add nothing, so 80% is only reached at Sun 01:40. But 8 points
+        # are left before 88%: 2 windows plus a spare = 15h before the reset, Sun 00:00.
+        now = at(2026, 12, 10, 22)
+        d = gate.decide(now, fresh(now, five=5, five_reset=at(2026, 12, 10, 23),
+                                   week=80, week_reset=at(2026, 12, 13, 15)), cfg(), 15)
+        self.assertEqual((d.action, d.until), ("sleep", at(2026, 12, 13, 0)))
+
+    def test_friday_work_hours_sleep_through_the_rest_night(self):
+        # 13 points left before 88%: 3 windows plus a spare = 20h before the reset.
+        now = at(2026, 12, 11, 16)
+        d = gate.decide(now, fresh(now, five=5, five_reset=at(2026, 12, 11, 18),
+                                   week=75, week_reset=at(2026, 12, 13, 15)), cfg(), 15)
+        self.assertEqual((d.action, d.until), ("sleep", at(2026, 12, 12, 19)))
+
+    def test_more_left_over_starts_the_final_stretch_earlier(self):
+        # 38 points left: 7 windows plus a spare = 40h before the reset, Fri 23:00.
+        now = at(2026, 12, 11, 18)
+        d = gate.decide(now, fresh(now, five=0, five_reset=now - timedelta(minutes=1),
+                                   week=50, week_reset=at(2026, 12, 13, 15)), cfg(), 15)
+        self.assertEqual((d.action, d.until), ("sleep", at(2026, 12, 11, 23)))
+
+    def test_final_stretch_ignores_pace_until_the_reserve(self):
+        # Sun 10:00: the line is at 86.25%, but the final stretch only keeps the reserve.
+        now = at(2026, 12, 13, 10)
+        u = lambda week: fresh(now, five=5, five_reset=at(2026, 12, 13, 12),
+                               week=week, week_reset=at(2026, 12, 13, 15))
+        self.assertEqual(gate.decide(now, u(87), cfg(), 15).action, "work")
+        d = gate.decide(now, u(88), cfg(), 15)
+        self.assertEqual((d.action, d.until), ("sleep", at(2026, 12, 13, 15)))
 
     def test_five_hour_reset_before_work_morning_wakes_at_online(self):
         now = at(2026, 12, 9, 1)  # Wed
