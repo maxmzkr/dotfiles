@@ -131,6 +131,14 @@ class TestDecide(unittest.TestCase):
                                    week=20, week_reset=at(2026, 12, 14)), cfg(), 5)
         self.assertEqual((d.action, d.until), ("sleep", at(2026, 12, 9, 9)))
 
+    def test_window_running_into_work_hours_is_not_spent(self):
+        # Wed 08:49: Max's own session opened a window that resets at 13:30, inside work hours.
+        # Working in it would spend his morning's budget, so sleep until online.
+        now = at(2026, 12, 9, 8, 49)
+        d = gate.decide(now, fresh(now, five=5, five_reset=at(2026, 12, 9, 13, 30),
+                                   week=20, week_reset=at(2026, 12, 14)), cfg(), 5)
+        self.assertEqual((d.action, d.until), ("sleep", at(2026, 12, 9, 9)))
+
     def test_work_poll_is_pulled_to_the_stop_point_before_a_morning_reset(self):
         now = at(2026, 12, 9, 7, 30)
         d = gate.decide(now, fresh(now, five=10, five_reset=at(2026, 12, 9, 8),

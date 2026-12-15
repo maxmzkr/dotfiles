@@ -247,6 +247,11 @@ def decide(now: datetime, usage: dict | None, cfg: Config, r: float,
                 return Decision("sleep", next_online,
                                 "the 5-hour window resets too close to the work morning to start another")
 
+    # 2b. A window that resets after the next `online` is Max's work-morning
+    # window (his own session opened it): spending it costs his day.
+    if window_open and five_reset > next_online.astimezone(UTC).timestamp():
+        return Decision("sleep", next_online, "the open 5-hour window runs into the work morning")
+
     # 3. Missing, stale or lapsed data: take one cheap turn and re-check.
     observed = usage.get("observed_at")
     week_lapsed = bool(week) and week.get("resets_at", 0) <= now_u.timestamp()

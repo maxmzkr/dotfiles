@@ -23,7 +23,9 @@ enough to restart from:
   number was measured.
 - `## Leads`: the checklist below.
 - `## Log`: every check, dead ends included, with the exact commands and queries
-  run and what they showed. Append as you go, not at the end.
+  run and what they showed. Append as you go, not at the end. Start each entry
+  with the time printed by `date '+%m-%d %H:%M %Z'` when you write it; never
+  estimate or carry a time forward, so the Log shows when each check really ran.
 - `## Sessions`: maintained by the launcher; leave it alone.
 
 ## Leads
