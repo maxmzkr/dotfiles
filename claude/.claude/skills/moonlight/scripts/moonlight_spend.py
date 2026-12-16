@@ -73,7 +73,11 @@ def record(ref: str, fetch_job, cfg: Config, now: datetime) -> tuple[float, floa
                        or stats.get("reservation_usage") or stats.get("reservationId"))
     slot_ms = int(stats.get("totalSlotMs") or 0)
     nbytes = int((stats.get("query") or {}).get("totalBytesBilled") or 0)
-    usd = job_cost_usd(slot_ms, nbytes, reservation, cfg)
+    # Load, copy and extract jobs on BigQuery's shared default-pipeline pool are not billed.
+    if stats.get("reservation_id") == "default-pipeline":
+        usd = 0.0
+    else:
+        usd = job_cost_usd(slot_ms, nbytes, reservation, cfg)
     project, _, job_id = parse_ref(ref)
     path = _ledger_path(now, cfg)
     ledger = _load(path)

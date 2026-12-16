@@ -90,6 +90,15 @@ class TestRecord(SpendCase):
         usd, _ = spend.record("p:US.j1", lambda ref: job, Config(), now)
         self.assertAlmostEqual(usd, 0.06)
 
+    def test_record_bills_free_pipeline_pool_job_at_zero(self):
+        now = at(2026, 12, 15, 23, 0)
+        job = {"configuration": {"jobType": "LOAD"},
+               "statistics": {"reservation_id": "default-pipeline",
+                              "totalSlotMs": "38646663"}}
+        usd, total = spend.record("p:US.j1", lambda ref: job, Config(), now)
+        self.assertEqual(usd, 0.0)
+        self.assertEqual(total, 0.0)
+
 
 class TestCli(unittest.TestCase):
     def test_malformed_estimate_exits_2(self):
