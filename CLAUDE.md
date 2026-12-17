@@ -98,7 +98,7 @@ stow zsh neovim git tmux starship ...
 ### On a fresh machine
 
 `.zshrc` is written to survive a bare box: every optional tool (task, nvim, terraform, pyenv,
-jenv, gvm, tenv, linuxbrew, krew, coursier) is behind an existence check, and the gpg ssh-agent
+jenv, tenv, linuxbrew, krew, coursier) is behind an existence check, and the gpg ssh-agent
 socket is only exported if it's actually there. Two things are worth knowing:
 
 - **antidote self-bootstraps.** If `~/.antidote` is missing, `.zshrc` clones it (needs `git` and

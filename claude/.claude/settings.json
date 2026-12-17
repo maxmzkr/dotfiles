@@ -9,7 +9,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "paplay --volume=49152 /usr/share/sounds/freedesktop/stereo/bell.oga 2>/dev/null || true",
+            "command": "f=$HOME/.claude/hooks/notify.py; [ -f \"$f\" ] && python3 -S \"$f\" done; true",
             "async": true
           },
           {
@@ -28,7 +28,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "paplay --volume=49152 /usr/share/sounds/freedesktop/stereo/window-attention.oga 2>/dev/null || true",
+            "command": "f=$HOME/.claude/hooks/notify.py; [ -f \"$f\" ] && python3 -S \"$f\" attention; true",
             "async": true
           }
         ]

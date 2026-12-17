@@ -342,15 +342,3 @@ fi
 [[ -d /snap/tenv/current ]] && path=(/snap/tenv/current $path)
 
 # zprof
-
-# Lazy-load gvm: sourcing ~/.gvm/scripts/gvm costs ~230ms (it overrides
-# `cd` and pre-loads env files). Defer until the first `gvm` call. Note: this
-# DROPS gvm's automatic GOROOT/GOPATH switching on `cd` — fine because system
-# `go` is in PATH and the cd override was the slowest part.
-if [[ -s ~/.gvm/scripts/gvm ]]; then
-  gvm() {
-    unfunction gvm
-    source ~/.gvm/scripts/gvm
-    gvm "$@"
-  }
-fi
