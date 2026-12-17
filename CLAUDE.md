@@ -54,6 +54,12 @@ Files inside a package directory keep their leading dot (`.zshrc`, `.config/`, `
   `--appimage-extract-and-run` because noble has no `libfuse2t64`; drop the
   flag if that package ever gets installed.
 - `neovim/` — LazyVim-based nvim config
+- `ssh/` — `~/.ssh/config` and the YubiKey's public SSH key (`yubikey-github.pub`; the private
+  half never leaves the card, gpg-agent serves it). The config puts the post-quantum key
+  exchanges first for every host: OpenSSH 10 already prefers them, but macOS's
+  `/etc/ssh/crypto/apple.conf` moves `ecdh-sha2-nistp256` to the front, and the user config
+  wins because ssh takes the first value it reads. GitHub is pinned to the YubiKey key with
+  `IdentitiesOnly`, so ssh doesn't offer every other key it can find first.
 - `starship/` — starship prompt config (`~/.config/starship.toml`), the replacement for
   powerlevel10k. Separate from `zsh/` so the prompt can be stowed on its own; the shell-side
   init lives in `zsh/.zshrc.d/starship.zsh`. Config is ASCII-only — no Nerd Font required.

@@ -18,7 +18,7 @@
           },
           {
             "type": "command",
-            "command": "f=/home/max/.claude/hooks/moonlight_stop.py; [ -f \"$f\" ] && python3 -S \"$f\"; true"
+            "command": "f=$HOME/.claude/hooks/moonlight_stop.py; [ -f \"$f\" ] && python3 -S \"$f\"; true"
           }
         ]
       }
@@ -48,12 +48,12 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 -S /home/max/.claude/hooks/git_events.py",
+            "command": "python3 -S $HOME/.claude/hooks/git_events.py",
             "timeout": 10
           },
           {
             "type": "command",
-            "command": "python3 -S /home/max/.claude/hooks/skill_triggers.py",
+            "command": "python3 -S $HOME/.claude/hooks/skill_triggers.py",
             "timeout": 10
           },
           {
@@ -68,7 +68,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 -S /home/max/.claude/hooks/git_events.py",
+            "command": "python3 -S $HOME/.claude/hooks/git_events.py",
             "timeout": 10
           },
           {
@@ -84,7 +84,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 -S /home/max/.claude/hooks/pr_body_check.py"
+            "command": "python3 -S $HOME/.claude/hooks/pr_body_check.py"
           }
         ]
       },
@@ -93,7 +93,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 -S /home/max/.claude/hooks/commit_trailer_check.py"
+            "command": "python3 -S $HOME/.claude/hooks/commit_trailer_check.py"
           }
         ]
       },
@@ -102,7 +102,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "f=/home/max/.claude/hooks/bq_project_check.py; [ -f \"$f\" ] && python3 -S \"$f\"; true"
+            "command": "f=$HOME/.claude/hooks/bq_project_check.py; [ -f \"$f\" ] && python3 -S \"$f\"; true"
           }
         ]
       },
@@ -111,7 +111,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "f=/home/max/.claude/hooks/merge_method_check.py; [ -f \"$f\" ] && python3 -S \"$f\"; true"
+            "command": "f=$HOME/.claude/hooks/merge_method_check.py; [ -f \"$f\" ] && python3 -S \"$f\"; true"
           }
         ]
       }
@@ -159,7 +159,7 @@
   },
   "statusLine": {
     "type": "command",
-    "command": "/home/max/.claude/statusline.sh",
+    "command": "$HOME/.claude/statusline.sh",
     "padding": 0,
     "refreshInterval": 60
   },

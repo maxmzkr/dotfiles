@@ -3,7 +3,7 @@
 Stow package for tmux. Symlinks `~/.tmux.conf` into `$HOME`.
 
 Highlights:
-- **cgroup-per-window:** `default-command = systemd-run --user --scope /usr/bin/zsh` so each pane gets its own transient cgroup
+- **cgroup-per-window:** `default-command = systemd-run --user --scope /usr/bin/zsh` so each pane gets its own transient cgroup — only where `systemd-run` exists, so macOS keeps the default shell
 - **Prefix:** `C-a` (not the default `C-b`)
 - **vim-aware split nav:** `C-h/j/k/l` either move the tmux pane or pass the key through if vim is the foreground command
 - **`@cc_done` in `status-right`:** a per-session flag (`✓`, set from nvim when

@@ -41,7 +41,7 @@ return {
 							},
 							validate = true,
 							schemas = {
-								["file:///home/max/.config/nvim/values.schema.json"] = "development.values.yaml",
+								["file://" .. vim.fn.expand("~/.config/nvim/values.schema.json")] = "development.values.yaml",
 							},
 						},
 					},

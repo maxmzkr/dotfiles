@@ -1,7 +1,7 @@
 [user]
 	name = Max Mizikar
-	email = maxmzkr@censys.io
-	signingkey = 0x2F1871A7C9398611
+	email = maxmzkr@censys.com
+	signingkey = 0x5DF2AA2BA579CA65
 
 [blame]
 	ignoreRevsFile = ~/.gitignorerevs

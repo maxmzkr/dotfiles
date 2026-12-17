@@ -28,6 +28,9 @@ elif [ -n "${DISPLAY:-}" ] && command -v xclip >/dev/null 2>&1; then
 elif [ -n "${DISPLAY:-}" ] && command -v xsel >/dev/null 2>&1; then
 	xsel --clipboard --input <"$buf"
 	xsel --primary --input <"$buf"
+# macOS has a single clipboard and no display variables; pbcopy always exists there.
+elif command -v pbcopy >/dev/null 2>&1; then
+	pbcopy <"$buf"
 fi
 
 exit 0

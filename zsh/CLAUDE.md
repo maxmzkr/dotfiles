@@ -19,7 +19,7 @@ Stow package for zsh + supporting scripts. Symlinks into `$HOME`:
 - fzf-tab completion with light theme
 - Antidote sources `.zsh_plugins.txt` (oh-my-zsh libs/plugins, syntax-highlighting, autosuggestions, fzf-tab)
 - `bindkey -v` — vi keymap
-- PATH additions: `~/.bin`, coursier, krew, linuxbrew, snap/tenv, jenv
+- PATH additions: Homebrew on macOS (`/opt/homebrew`, set first so later `$+commands` checks see it), `~/.bin`, coursier, krew, linuxbrew, snap/tenv, jenv
 - Aliases: `vim → nvim`, kubectl shortcuts (`kg`, `kd`, `kw`, `kgj`), git shortcuts (`gcr`, `gmt`, `gcpt`), `sudo`/`watch`/`ipdb` trailing-space tricks
 - Custom funcs: `notif`, `set-title`, `new-ses`, `venv`/`makevenv`/`vf` (manage `~/.venvs`)
 - Work-specific env (Go proxy, private module sumdb) lives in the private `zshwork` package, not here

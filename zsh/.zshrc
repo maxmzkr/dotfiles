@@ -1,11 +1,22 @@
 # zmodload zsh/zprof
 
+# Homebrew on macOS (Apple Silicon). First, so every `$+commands[...]` check
+# below can see brew-installed tools. Guarded so it no-ops on Linux.
+[[ -x /opt/homebrew/bin/brew ]] && eval "$(/opt/homebrew/bin/brew shellenv)"
+
 # I'm not sure what, but something is already setting this
 # export PATH=/home/max/.local/bin:$PATH
-# gpg-agent's ssh socket. Guarded and derived from XDG_RUNTIME_DIR rather than
-# hardcoding uid 1000: pointing SSH_AUTH_SOCK at a socket that isn't there
-# breaks ssh outright, including on machines that use plain ssh-agent.
-_gpg_ssh_sock="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/gnupg/S.gpg-agent.ssh"
+# gpg-agent's ssh socket (YubiKey auth key). Ask gpgconf where it lives rather than
+# assuming Linux's /run/user/<uid>/gnupg: on macOS it is ~/.gnupg. macOS has no
+# systemd socket activation, so launch the agent first or the socket won't exist
+# yet. Guarded: pointing SSH_AUTH_SOCK at a socket that isn't there breaks ssh
+# outright, including on machines that use plain ssh-agent.
+if (( $+commands[gpgconf] )); then
+  gpgconf --launch gpg-agent 2>/dev/null
+  _gpg_ssh_sock=$(gpgconf --list-dirs agent-ssh-socket 2>/dev/null)
+else
+  _gpg_ssh_sock="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/gnupg/S.gpg-agent.ssh"
+fi
 [[ -S $_gpg_ssh_sock ]] && export SSH_AUTH_SOCK=$_gpg_ssh_sock
 unset _gpg_ssh_sock
 export EDITOR='vim'

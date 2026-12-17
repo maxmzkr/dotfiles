@@ -8,13 +8,14 @@ legitimate PR.
 """
 from __future__ import annotations
 
+import os
 import re
 from dataclasses import dataclass
 
 HARD = "hard"
 SOFT = "soft"
 
-SKILL_PATH = "/home/max/.claude/skills/writing-pr-descriptions/SKILL.md"
+SKILL_PATH = os.path.expanduser("~/.claude/skills/writing-pr-descriptions/SKILL.md")
 
 
 @dataclass(frozen=True)

@@ -71,7 +71,7 @@
 	rebase = true
 
 [include]
-	path = /home/max/.gitconfigs/.workconfig
+	path = ~/.gitconfigs/.workconfig
 [init]
 	defaultBranch = main
 
