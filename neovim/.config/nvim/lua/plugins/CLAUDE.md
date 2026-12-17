@@ -10,6 +10,9 @@ One file per plugin override or addition. Each returns a lazy.nvim spec table (o
 - `colorscheme.lua` — `solarized.nvim`, light background.
 - `copilot.lua` — copilot.lua + CopilotChat.nvim. Disabled (`enabled = false`); the `ai.copilot`/`ai.copilot-chat` LazyVim extras are also removed from `lazyvim.json`. Keep it that way even with a Copilot entitlement: copilot.lua bundles its own copy of `copilot-language-server` and would displace the lspconfig-managed one that `sidekick.lua`'s NES attaches to. Re-enable it only if inline ghost text is wanted alongside NES.
 - `mcphub.lua` — MCPHub plugin with `<leader>am` keymap; wires it into CodeCompanion as an extension.
+  Pinned to v6.2.0 (pairs with mcp-hub 4.2.x) until npm on that machine can serve mcp-hub >= 5.1.0,
+  which v7 needs. A daily background `npm view` flips a flag in `stdpath("state")/mcphub-v7`, and the
+  next start unpins and runs the update itself. Delete the pin logic once every machine is on v7.
 - `dap-python.lua` — `<leader>dn/df/ds` for nvim-dap-python test/debug actions.
 - `fugitive.lua` — vim-fugitive + vim-rhubarb, loaded on `BufWinEnter`.
 - `go.lua` — disables `gofumpt` in gopls and removes the `goimports`/`gofumpt` formatters from conform.nvim (gopls already does this). Most of the file is commented-out experiments (none-ls/golangci-lint, sonarlint).
