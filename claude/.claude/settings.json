@@ -9,7 +9,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "f=$HOME/.claude/hooks/notify.py; [ -f \"$f\" ] && python3 -S \"$f\" done; true",
+            "command": "f=$HOME/.claude/hooks/notify.py; [ -f \"$f\" ] && PATH=/run/current-system/sw/bin:$PATH python3 -S \"$f\" done; true",
             "async": true
           },
           {
@@ -18,7 +18,7 @@
           },
           {
             "type": "command",
-            "command": "f=$HOME/.claude/hooks/moonlight_stop.py; [ -f \"$f\" ] && python3 -S \"$f\"; true"
+            "command": "f=$HOME/.claude/hooks/moonlight_stop.py; [ -f \"$f\" ] && PATH=/run/current-system/sw/bin:$PATH python3 -S \"$f\"; true"
           }
         ]
       }
@@ -29,7 +29,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "f=$HOME/.claude/hooks/notify.py; [ -f \"$f\" ] && python3 -S \"$f\" attention; true",
+            "command": "f=$HOME/.claude/hooks/notify.py; [ -f \"$f\" ] && PATH=/run/current-system/sw/bin:$PATH python3 -S \"$f\" attention; true",
             "async": true
           }
         ]
@@ -49,12 +49,12 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 -S $HOME/.claude/hooks/git_events.py",
+            "command": "PATH=/run/current-system/sw/bin:$PATH python3 -S $HOME/.claude/hooks/git_events.py",
             "timeout": 10
           },
           {
             "type": "command",
-            "command": "python3 -S $HOME/.claude/hooks/skill_triggers.py",
+            "command": "PATH=/run/current-system/sw/bin:$PATH python3 -S $HOME/.claude/hooks/skill_triggers.py",
             "timeout": 10
           },
           {
@@ -69,7 +69,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 -S $HOME/.claude/hooks/git_events.py",
+            "command": "PATH=/run/current-system/sw/bin:$PATH python3 -S $HOME/.claude/hooks/git_events.py",
             "timeout": 10
           },
           {
@@ -85,7 +85,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 -S $HOME/.claude/hooks/pr_body_check.py"
+            "command": "PATH=/run/current-system/sw/bin:$PATH python3 -S $HOME/.claude/hooks/pr_body_check.py"
           }
         ]
       },
@@ -94,7 +94,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 -S $HOME/.claude/hooks/commit_trailer_check.py"
+            "command": "PATH=/run/current-system/sw/bin:$PATH python3 -S $HOME/.claude/hooks/commit_trailer_check.py"
           }
         ]
       },
@@ -103,7 +103,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "f=$HOME/.claude/hooks/bq_project_check.py; [ -f \"$f\" ] && python3 -S \"$f\"; true"
+            "command": "f=$HOME/.claude/hooks/bq_project_check.py; [ -f \"$f\" ] && PATH=/run/current-system/sw/bin:$PATH python3 -S \"$f\"; true"
           }
         ]
       },
@@ -112,7 +112,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "f=$HOME/.claude/hooks/merge_method_check.py; [ -f \"$f\" ] && python3 -S \"$f\"; true"
+            "command": "f=$HOME/.claude/hooks/merge_method_check.py; [ -f \"$f\" ] && PATH=/run/current-system/sw/bin:$PATH python3 -S \"$f\"; true"
           }
         ]
       }
